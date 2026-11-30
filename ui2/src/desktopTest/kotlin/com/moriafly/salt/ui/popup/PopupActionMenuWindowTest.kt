@@ -322,28 +322,24 @@ class PopupActionMenuWindowTest {
         // The panels overlap at their padded edges while the action rows meet.
         assertEquals(triggerRow.right, childRow.left, absoluteTolerance = 2f)
 
-        mainClock.autoAdvance = false
-        try {
-            moveToText("Radio choice")
-            mainClock.advanceTimeByFrame()
-            moveTo(childRow.center)
-            mainClock.advanceTimeBy(128)
-            assertTrue(
-                onAllNodesWithText("Child action").fetchSemanticsNodes().isNotEmpty(),
-                "Crossing a neighboring row briefly should keep the child menu open."
-            )
-        } finally {
-            mainClock.autoAdvance = true
-        }
-
+        moveTo(childRow.center)
         waitForIdle()
         assertEquals(
             ordinaryHoverColor,
             rowBackgroundColor("More actions"),
             "The parent should keep its configured hover while the pointer is in the child menu."
         )
-        moveToText("Main action")
-        waitForMenuItem("Child action", visible = false)
+        mainClock.autoAdvance = false
+        try {
+            moveToText("Radio choice")
+            mainClock.advanceTimeBy(64)
+            assertTrue(
+                onAllNodesWithText("Child action").fetchSemanticsNodes().isEmpty(),
+                "Hovering a neighboring row should close the child menu without a hover timer."
+            )
+        } finally {
+            mainClock.autoAdvance = true
+        }
         waitUntil(timeoutMillis = 1_000) {
             rowBackgroundColor("More actions") == idleSubmenuColor
         }

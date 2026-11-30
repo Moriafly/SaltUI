@@ -84,9 +84,6 @@ import com.moriafly.salt.ui.icons.SaltIcons
 import com.moriafly.salt.ui.rememberScrollState
 import com.moriafly.salt.ui.thenIf
 import com.moriafly.salt.ui.verticalScroll
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.filter
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -433,23 +430,11 @@ private fun MenuPageItem(
         }
         val currentPage by rememberUpdatedState(page)
         LaunchedEffect(interactionSource, navigation, index, openChildHover) {
-            interactionSource.interactions
-                .filter { interaction ->
-                    when (interaction) {
-                        is HoverInteraction.Enter -> interaction !== openChildHover
-                        is HoverInteraction.Exit -> interaction.enter !== openChildHover
-                        else -> false
-                    }
+            interactionSource.interactions.collect { interaction ->
+                if (interaction is HoverInteraction.Enter && interaction !== openChildHover) {
+                    navigation.hover(currentPage, index)
                 }
-                .collectLatest { interaction ->
-                    if (interaction is HoverInteraction.Enter) {
-                        // Give the pointer time to reach an already open child.
-                        if (navigation.hasOtherOpenChild(currentPage, index)) {
-                            delay(SUBMENU_SWITCH_DELAY_MILLIS)
-                        }
-                        navigation.hover(currentPage, index)
-                    }
-                }
+            }
         }
         if (child != null && openChildHover != null) {
             DisposableEffect(interactionSource, openChildHover) {
@@ -529,8 +514,6 @@ private fun RowScope.MenuEntryContent(
         reserveIconSpace = reserveIconSpace
     )
 }
-
-private const val SUBMENU_SWITCH_DELAY_MILLIS = 200L
 
 private val MenuSubmenuProperties = PopupProperties(
     focusable = false,
@@ -626,11 +609,6 @@ private class MenuNavigation {
 
             else -> Unit
         }
-    }
-
-    fun hasOtherOpenChild(page: MenuPage, index: Int): Boolean {
-        val openChildIndex = path.getOrNull(page.path.size)
-        return openChildIndex != null && openChildIndex != index
     }
 
     fun hover(page: MenuPage, index: Int) {
