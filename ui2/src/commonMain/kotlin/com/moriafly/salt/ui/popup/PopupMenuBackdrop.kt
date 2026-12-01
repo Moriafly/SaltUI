@@ -90,10 +90,7 @@ internal class PopupBackdrop(
     @Composable
     fun cutout(shape: Shape): Modifier =
         if (sharesHostCanvas && LocalWindowInfo.current === windowInfo) {
-            source.cutout(
-                shape = shape,
-                useWindowCoordinates = true
-            )
+            source.windowCutout(shape)
         } else {
             Modifier
         }
