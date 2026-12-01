@@ -515,7 +515,7 @@ private fun RowScope.MenuEntryContent(
     )
 }
 
-private val MenuSubmenuProperties = PopupProperties(
+internal val MenuSubmenuProperties = PopupProperties(
     focusable = false,
     dismissOnBackPress = false,
     dismissOnClickOutside = false
