@@ -45,14 +45,17 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.util.lerp
 import com.moriafly.salt.ui.UnstableSaltUiApi
@@ -114,9 +117,19 @@ class GlassInteractionState internal constructor() {
             pressure.coerceIn(0f, 1f)
         }
 
-    internal fun updateHover(position: Offset, size: IntSize) {
-        hoverPosition = position.takeIf {
-            it.isFinite && it.x in 0f..size.width.toFloat() && it.y in 0f..size.height.toFloat()
+    internal fun updateHover(event: PointerEvent, size: IntSize) {
+        when (event.type) {
+            PointerEventType.Enter, PointerEventType.Move -> {
+                val hover = event.changes
+                    .lastOrNull { it.type == PointerType.Mouse || it.type == PointerType.Stylus }
+                    ?: return
+                hoverPosition = hover.position.takeIf {
+                    it.isFinite &&
+                        it.x in 0f..size.width.toFloat() &&
+                        it.y in 0f..size.height.toFloat()
+                }
+            }
+            PointerEventType.Exit -> clearHover()
         }
     }
 
@@ -148,9 +161,12 @@ class GlassInteractionState internal constructor() {
         requestAnimationIfNeeded()
     }
 
-    internal fun release(cancelled: Boolean = false) {
+    internal fun release(cancelled: Boolean = false, position: Offset? = null) {
         if (!isPressed) {
             return
+        }
+        if (position != null) {
+            move(position)
         }
         isPressed = false
         // A quick tap can release before the press spring moves; give it visible momentum.
@@ -314,58 +330,76 @@ fun rememberGlassInteractionState(): GlassInteractionState {
 }
 
 /**
- * Observe the original hit region without consuming the child's pointer events.
- * A gesture that claims movement cancels the feedback unless [followsConsumedMovement] opts in
- * because the owning control is handling that gesture.
+ * Observe the original hit region. With [consumeDrag], claim movement once it exceeds slop.
+ * Movement consumed by another handler cancels the feedback. [followsConsumedMovement] lets
+ * a control keep the feedback while its own gesture handler consumes the movement.
  */
 @OptIn(UnstableSaltUiApi::class)
 internal fun Modifier.glassPointerInput(
     interaction: GlassInteractionState,
-    followsConsumedMovement: () -> Boolean = { false }
+    followsConsumedMovement: () -> Boolean = { false },
+    consumeDrag: Boolean = false
 ): Modifier =
-    pointerInput(interaction, followsConsumedMovement) {
+    pointerInput(interaction, followsConsumedMovement, consumeDrag) {
         var trackedPointer: PointerId? = null
+        var pressPosition = Offset.Zero
+        var dragSlop = 0f
+        var ownsDrag = false
         try {
             awaitPointerEventScope {
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
-                    when (event.type) {
-                        PointerEventType.Enter, PointerEventType.Move -> {
-                            event.changes
-                                .lastOrNull {
-                                    it.type == PointerType.Mouse || it.type == PointerType.Stylus
-                                }
-                                ?.let { interaction.updateHover(it.position, size) }
-                        }
-                        PointerEventType.Exit -> interaction.clearHover()
-                    }
+                    interaction.updateHover(event, size)
                     val tracked = trackedPointer
                     if (tracked == null) {
-                        val down = event.changes.firstOrNull {
-                            it.pressed && !it.previousPressed && !it.isConsumed
-                        }
-                        if (down != null && interaction.press(down.position, size)) {
+                        val down = event.changes.firstOrNull { it.changedToDown() } ?: continue
+                        if (interaction.press(down.position, size)) {
                             trackedPointer = down.id
+                            pressPosition = down.position
+                            dragSlop = if (down.type == PointerType.Mouse) {
+                                0.125.dp.toPx()
+                            } else {
+                                viewConfiguration.touchSlop
+                            }
+                            ownsDrag = false
                         }
                         continue
                     }
 
                     val change = event.changes.firstOrNull { it.id == tracked }
-                    if (change == null || !change.pressed) {
-                        if (change != null) {
-                            interaction.move(change.position)
+                    if (change?.pressed != true) {
+                        val released = if (consumeDrag) {
+                            change?.isConsumed == false
+                        } else {
+                            change != null
                         }
-                        interaction.release(cancelled = change == null)
+                        if (ownsDrag) {
+                            change?.consume()
+                        }
+                        interaction.release(
+                            cancelled = !released,
+                            position = change?.position
+                        )
                         trackedPointer = null
                         continue
                     }
 
-                    // Earlier passes let both ancestors and descendants claim this movement.
-                    val claimed = awaitPointerEvent(PointerEventPass.Final)
-                        .changes
-                        .firstOrNull { it.id == tracked }
-                        ?.isConsumed == true
-                    if (claimed && !followsConsumedMovement()) {
+                    val canClaimDrag = consumeDrag &&
+                        (ownsDrag || (change.position - pressPosition).getDistance() >= dragSlop)
+                    if (canClaimDrag) {
+                        // The main pass reaches this surface before its ancestors.
+                        awaitPointerEvent(PointerEventPass.Main)
+                        if (!change.isConsumed) {
+                            change.consume()
+                            ownsDrag = true
+                            interaction.move(change.position)
+                            continue
+                        }
+                    }
+
+                    // Consumption is shared across passes, including changes made by ancestors.
+                    awaitPointerEvent(PointerEventPass.Final)
+                    if (change.isConsumed && !followsConsumedMovement()) {
                         interaction.release(cancelled = true)
                         trackedPointer = null
                     } else {

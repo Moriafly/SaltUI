@@ -18,8 +18,9 @@
 package com.moriafly.salt.ui.material
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -29,7 +30,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
@@ -41,6 +41,7 @@ import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.rememberWindowState
 import com.moriafly.salt.ui.SaltTheme
 import com.moriafly.salt.ui.UnstableSaltUiApi
+import java.awt.Desktop
 import java.awt.Robot
 import java.awt.event.InputEvent
 import java.util.concurrent.atomic.AtomicInteger
@@ -90,10 +91,7 @@ class GlassInteractionWindowTest {
         }
 
         waitForIdle()
-        runOnUiThread {
-            window.toFront()
-            window.requestFocus()
-        }
+        runOnUiThread { window.focusForMouseInput() }
         waitUntil(timeoutMillis = 5_000) { window.isFocused && window.isShowing }
         val center = onNodeWithTag("glass").fetchSemanticsNode().boundsInRoot.center
         val transform = window.graphicsConfiguration.defaultTransform
@@ -135,11 +133,13 @@ class GlassInteractionWindowTest {
     }
 
     @Test
-    fun draggingFollowsThePointerUntilAnotherGestureClaimsIt() = runDesktopComposeUiTest {
+    fun glassCanYieldToOrClaimAnAncestorDrag() = runDesktopComposeUiTest {
         lateinit var window: ComposeWindow
         lateinit var interaction: GlassInteractionState
         val claimDrag = mutableStateOf(false)
+        val consumeGlassDrag = mutableStateOf(false)
         val drags = AtomicInteger()
+        val clicks = AtomicInteger()
 
         setContent {
             Window(
@@ -163,22 +163,11 @@ class GlassInteractionWindowTest {
                         Box(
                             modifier = Modifier
                                 .size(240.dp)
-                                // Stands in for a scrollable that may claim the drag.
-                                .pointerInput(Unit) {
-                                    awaitEachGesture {
-                                        awaitFirstDown(requireUnconsumed = false)
-                                        while (true) {
-                                            val change = awaitPointerEvent()
-                                                .changes
-                                                .firstOrNull { it.pressed }
-                                                ?: break
-                                            drags.incrementAndGet()
-                                            if (claimDrag.value) {
-                                                change.consume()
-                                            }
-                                        }
-                                    }
-                                },
+                                .draggable(
+                                    state = rememberDraggableState { drags.incrementAndGet() },
+                                    orientation = Orientation.Horizontal,
+                                    enabled = claimDrag.value
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
                             Box(
@@ -188,8 +177,10 @@ class GlassInteractionWindowTest {
                                     .glass(
                                         source = source,
                                         effect = GlassEffect.Solid(),
-                                        interactionState = state
+                                        interactionState = state,
+                                        consumeDrag = consumeGlassDrag.value
                                     )
+                                    .clickable { clicks.incrementAndGet() }
                             )
                         }
                     }
@@ -198,15 +189,13 @@ class GlassInteractionWindowTest {
         }
 
         waitForIdle()
-        runOnUiThread {
-            window.toFront()
-            window.requestFocus()
-        }
+        runOnUiThread { window.focusForMouseInput() }
         waitUntil(timeoutMillis = 5_000) { window.isFocused && window.isShowing }
-        val center = onNodeWithTag("glass").fetchSemanticsNode().boundsInRoot.center
+        val bounds = onNodeWithTag("glass").fetchSemanticsNode().boundsInRoot
         val transform = window.graphicsConfiguration.defaultTransform
-        val startX = window.x + (center.x / transform.scaleX).roundToInt()
-        val startY = window.y + (center.y / transform.scaleY).roundToInt()
+        val startX = window.x + (bounds.center.x / transform.scaleX).roundToInt()
+        val startY = window.y + (bounds.center.y / transform.scaleY).roundToInt()
+        val halfWidth = (bounds.width / transform.scaleX / 2).roundToInt()
 
         val robot = Robot().apply { autoDelay = 30 }
         robot.mouseMove(startX, startY)
@@ -223,6 +212,7 @@ class GlassInteractionWindowTest {
 
             // A claimed drag must end the press instead of dragging the surface along.
             claimDrag.value = true
+            waitForIdle()
             val dragsBefore = drags.get()
             robot.mouseMove(startX, startY)
             robot.mousePress(InputEvent.BUTTON1_DOWN_MASK)
@@ -233,6 +223,39 @@ class GlassInteractionWindowTest {
             waitUntil(timeoutMillis = 5_000) {
                 interaction.scale == 1f && interaction.translation == Offset.Zero
             }
+            robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
+
+            consumeGlassDrag.value = true
+            waitForIdle()
+            robot.mouseMove(startX, startY)
+            robot.mousePress(InputEvent.BUTTON1_DOWN_MASK)
+            robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
+            waitUntil(timeoutMillis = 5_000) { clicks.get() == 1 && interaction.scale == 1f }
+
+            val dragsBeforeGlass = drags.get()
+            for (direction in listOf(-1, 1)) {
+                // Starting just inside either edge owns the drag until the pointer is released.
+                robot.mouseMove(startX + direction * (halfWidth - 3), startY)
+                robot.mousePress(InputEvent.BUTTON1_DOWN_MASK)
+                robot.mouseMove(startX + direction * (halfWidth + 20), startY)
+                waitUntil(timeoutMillis = 5_000) { interaction.translation.x * direction > 1f }
+                robot.mouseMove(startX - direction * (halfWidth + 20), startY)
+                waitUntil(timeoutMillis = 5_000) { interaction.translation.x * direction < -1f }
+                assertEquals(dragsBeforeGlass, drags.get())
+                robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
+                waitUntil(timeoutMillis = 5_000) {
+                    interaction.scale == 1f && interaction.translation == Offset.Zero
+                }
+                assertEquals(1, clicks.get())
+            }
+
+            // A down outside the glass stays with the ancestor even if the pointer enters it.
+            robot.mouseMove(startX - halfWidth - 3, startY)
+            robot.mousePress(InputEvent.BUTTON1_DOWN_MASK)
+            robot.mouseMove(startX, startY)
+            waitUntil(timeoutMillis = 5_000) { drags.get() > dragsBeforeGlass }
+            assertEquals(Offset.Zero, interaction.translation)
+            robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
         } catch (error: Throwable) {
             throw AssertionError(
                 "Glass drag handling changed: scale=${interaction.scale}, " +
@@ -243,4 +266,15 @@ class GlassInteractionWindowTest {
             robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
         }
     }
+}
+
+private fun ComposeWindow.focusForMouseInput() {
+    if (Desktop.isDesktopSupported()) {
+        val desktop = Desktop.getDesktop()
+        if (desktop.isSupported(Desktop.Action.APP_REQUEST_FOREGROUND)) {
+            desktop.requestForeground(true)
+        }
+    }
+    toFront()
+    requestFocus()
 }
