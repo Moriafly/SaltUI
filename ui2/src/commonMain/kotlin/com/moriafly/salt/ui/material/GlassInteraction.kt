@@ -45,10 +45,12 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -115,9 +117,19 @@ class GlassInteractionState internal constructor() {
             pressure.coerceIn(0f, 1f)
         }
 
-    internal fun updateHover(position: Offset, size: IntSize) {
-        hoverPosition = position.takeIf {
-            it.isFinite && it.x in 0f..size.width.toFloat() && it.y in 0f..size.height.toFloat()
+    internal fun updateHover(event: PointerEvent, size: IntSize) {
+        when (event.type) {
+            PointerEventType.Enter, PointerEventType.Move -> {
+                val hover = event.changes
+                    .lastOrNull { it.type == PointerType.Mouse || it.type == PointerType.Stylus }
+                    ?: return
+                hoverPosition = hover.position.takeIf {
+                    it.isFinite &&
+                        it.x in 0f..size.width.toFloat() &&
+                        it.y in 0f..size.height.toFloat()
+                }
+            }
+            PointerEventType.Exit -> clearHover()
         }
     }
 
@@ -149,9 +161,12 @@ class GlassInteractionState internal constructor() {
         requestAnimationIfNeeded()
     }
 
-    internal fun release(cancelled: Boolean = false) {
+    internal fun release(cancelled: Boolean = false, position: Offset? = null) {
         if (!isPressed) {
             return
+        }
+        if (position != null) {
+            move(position)
         }
         isPressed = false
         // A quick tap can release before the press spring moves; give it visible momentum.
@@ -334,46 +349,37 @@ internal fun Modifier.glassPointerInput(
             awaitPointerEventScope {
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
-                    when (event.type) {
-                        PointerEventType.Enter, PointerEventType.Move -> {
-                            event.changes
-                                .lastOrNull {
-                                    it.type == PointerType.Mouse || it.type == PointerType.Stylus
-                                }
-                                ?.let { interaction.updateHover(it.position, size) }
-                        }
-                        PointerEventType.Exit -> interaction.clearHover()
-                    }
+                    interaction.updateHover(event, size)
                     val tracked = trackedPointer
                     if (tracked == null) {
-                        val down = event.changes.firstOrNull {
-                            it.pressed && !it.previousPressed && !it.isConsumed
-                        }
-                        if (down != null && interaction.press(down.position, size)) {
+                        val down = event.changes.firstOrNull { it.changedToDown() } ?: continue
+                        if (interaction.press(down.position, size)) {
                             trackedPointer = down.id
-                            if (consumeDrag) {
-                                pressPosition = down.position
-                                dragSlop = if (down.type == PointerType.Mouse) {
-                                    0.125.dp.toPx()
-                                } else {
-                                    viewConfiguration.touchSlop
-                                }
-                                ownsDrag = false
+                            pressPosition = down.position
+                            dragSlop = if (down.type == PointerType.Mouse) {
+                                0.125.dp.toPx()
+                            } else {
+                                viewConfiguration.touchSlop
                             }
+                            ownsDrag = false
                         }
                         continue
                     }
 
                     val change = event.changes.firstOrNull { it.id == tracked }
-                    if (change == null || !change.pressed) {
-                        val cancelled = change == null || (consumeDrag && change.isConsumed)
-                        if (change != null) {
-                            interaction.move(change.position)
-                            if (ownsDrag) {
-                                change.consume()
-                            }
+                    if (change?.pressed != true) {
+                        val released = if (consumeDrag) {
+                            change?.isConsumed == false
+                        } else {
+                            change != null
                         }
-                        interaction.release(cancelled = cancelled)
+                        if (ownsDrag) {
+                            change?.consume()
+                        }
+                        interaction.release(
+                            cancelled = !released,
+                            position = change?.position
+                        )
                         trackedPointer = null
                         continue
                     }
