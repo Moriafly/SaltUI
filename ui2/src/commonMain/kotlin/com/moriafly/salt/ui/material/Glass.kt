@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Modifier
@@ -62,6 +63,7 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.TraversableNode
 import androidx.compose.ui.node.UnplacedAwareModifierNode
 import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.node.traverseAncestors
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalDensity
@@ -184,12 +186,9 @@ class GlassSource internal constructor() {
     }
 
     @Composable
-    internal fun cutout(
-        shape: Shape,
-        useWindowCoordinates: Boolean = false
-    ): Modifier = cutout(
+    internal fun windowCutout(shape: Shape): Modifier = cutout(
         shape = shape,
-        useWindowCoordinates = useWindowCoordinates,
+        useWindowCoordinates = true,
         selection = null
     )
 
@@ -594,7 +593,8 @@ class GlassSource internal constructor() {
         val useWindowCoordinates: Boolean,
         val selection: Selection?
     ) : ModifierNodeElement<SurfaceNode>() {
-        override fun create() = SurfaceNode(this)
+        override fun create(): SurfaceNode =
+            if (useWindowCoordinates) WindowSurfaceNode(this) else SurfaceNode(this)
 
         override fun update(node: SurfaceNode) {
             node.update(this)
@@ -605,7 +605,7 @@ class GlassSource internal constructor() {
         }
     }
 
-    private class SurfaceNode(
+    private open class SurfaceNode(
         properties: SurfaceElement
     ) : Modifier.Node(),
         LayoutAwareModifierNode,
@@ -613,6 +613,7 @@ class GlassSource internal constructor() {
         UnplacedAwareModifierNode {
         private val surface = GlassSurface(properties)
         private var layerObserver: AutoCloseable? = null
+        protected val hasBounds: Boolean get() = surface.bounds != null
 
         override fun onAttach() {
             surface.properties.source.surfaces.add(surface)
@@ -624,11 +625,15 @@ class GlassSource internal constructor() {
             }
             // Global positioning refreshes the transformed bounds after placement.
             if (surface.bounds?.coordinates !== coordinates) {
-                surface.bounds = SurfaceBounds(coordinates)
+                updateBounds(coordinates)
             }
         }
 
         override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
+            updateBounds(coordinates)
+        }
+
+        protected open fun updateBounds(coordinates: LayoutCoordinates) {
             surface.bounds = SurfaceBounds(coordinates)
         }
 
@@ -650,6 +655,26 @@ class GlassSource internal constructor() {
                 properties.source.surfaces.add(surface)
             }
             surface.properties = properties
+        }
+    }
+
+    private class WindowSurfaceNode(
+        properties: SurfaceElement
+    ) : SurfaceNode(properties),
+        DrawModifierNode {
+        override fun updateBounds(coordinates: LayoutCoordinates) {
+            if (hasBounds) {
+                super.updateBounds(coordinates)
+            }
+        }
+
+        override fun ContentDrawScope.draw() {
+            drawContent()
+            // The popup can be placed before it draws. Until then, keep the host intact.
+            if (!hasBounds) {
+                val coordinates = requireLayoutCoordinates()
+                Snapshot.global { super.updateBounds(coordinates) }
+            }
         }
     }
 }

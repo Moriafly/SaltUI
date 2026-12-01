@@ -25,9 +25,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -69,6 +73,73 @@ class PopupMenuBackdropRenderingTest {
 
     @Test
     fun blurMenuReplacesSharpBackdropDetails() = verifyBackdropReplacement(PopupMenuMaterial.Blur)
+
+    @Test
+    fun glassActionMenuKeepsTheBackdropUntilItDraws() {
+        val rootColor = Color(0xFFF3F3F3)
+        val backdropColor = Color(0xFF48645A)
+        var expanded by mutableStateOf(false)
+        var drawMenu by mutableStateOf(false)
+        ImageComposeScene(
+            width = SCENE_WIDTH,
+            height = SCENE_HEIGHT,
+            coroutineContext = Dispatchers.Unconfined
+        ) {
+            SaltTheme(configs = SaltConfigs.default(isDarkTheme = true)) {
+                PopupMenuBackdrop(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(rootColor)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(backdropColor)
+                    )
+                    PopupActionMenu(
+                        expanded = expanded,
+                        onDismissRequest = {},
+                        modifier = Modifier.drawWithContent {
+                            if (drawMenu) {
+                                drawContent()
+                            }
+                        },
+                        popupPositionProvider = createMenuPositionProvider { _, _, _, _ ->
+                            IntOffset(80, 100)
+                        }
+                    ) {
+                        item(
+                            text = { Text("Track information") },
+                            onClick = {}
+                        )
+                    }
+                }
+            }
+        }.use { scene ->
+            var frame = 0
+
+            fun renderMenuPixel(): Color = scene
+                .renderPixels(++frame * 16_666_667L)[95, 113]
+
+            repeat(2) {
+                assertEquals(backdropColor, renderMenuPixel())
+                expanded = true
+                // The popup is laid out, but its layer has yet to draw.
+                repeat(2) {
+                    assertEquals(backdropColor, renderMenuPixel(), "Opening frame $frame")
+                }
+                drawMenu = true
+                repeat(3) {
+                    assertTrue(renderMenuPixel() != rootColor, "Drawing frame $frame")
+                }
+                val renderedMenu = renderMenuPixel()
+                assertTrue(renderedMenu != backdropColor && renderedMenu != rootColor)
+                expanded = false
+                drawMenu = false
+                assertEquals(backdropColor, renderMenuPixel())
+            }
+        }
+    }
 
     @Test
     fun lightGlassRetainsBackdropColorAndKeepsTextReadable() {
@@ -505,14 +576,15 @@ class PopupMenuBackdropRenderingTest {
         }
             .use { scene ->
                 repeat(4) { frame -> scene.render((frame + 1) * 16_666_667L).close() }
-                scene
-                    .render(100_000_000L)
-                    .use { image ->
-                        Bitmap
-                            .makeFromImage(image)
-                            .use { bitmap -> bitmap.asComposeImageBitmap().toPixelMap() }
-                    }
+                scene.renderPixels(100_000_000L)
             }
+
+    private fun ImageComposeScene.renderPixels(frameTimeNanos: Long): PixelMap =
+        render(frameTimeNanos).use { image ->
+            Bitmap
+                .makeFromImage(image)
+                .use { bitmap -> bitmap.asComposeImageBitmap().toPixelMap() }
+        }
 
     private companion object {
         const val SCENE_WIDTH = 360
