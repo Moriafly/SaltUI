@@ -24,19 +24,19 @@ It ships the pieces Compose Multiplatform leaves to you: a themed component set,
 
 This README gets you to a running screen; the site is the reference for everything else.
 
-## What's new in 3.1.0-alpha02
+## What's new in 3.1.0-beta01 since 3.0.0
 
-- **Glass rendering** improves menu text contrast over bright backdrops in dark mode, lets more of the backdrop show through light desktop menus, and gives Regular Glass a subtler rim highlight.
-- **Desktop menus** fit their content within the available width and keep parent rows highlighted while their submenus are open. A short delay when switching rows gives the pointer time to reach the open submenu.
-- **Android menus** keep Glass and Blur backdrops aligned during opening and dragging, with less layout work during animations.
-
-## What's new in 3.1.0-alpha01
-
-- **Glass effects** for buttons, custom surfaces, and the new `FloatingBottomBar`, with configurable tint and press feedback.
-- **Cross-platform popup menus** with action and choice items, submenus, and configurable materials. Menus opened inside a `Sheet` can use the sheet content as their backdrop.
+- **Glass material** adds configurable tint and press feedback to buttons, custom surfaces, and the new `FloatingBottomBar`. Glass surfaces can select backdrop layers by key and keep the backdrop visible as they fade.
+- **Cross-platform popup menus** support action and choice items, submenus, and configurable materials. Menus inside a `Sheet` can sample the sheet content, and dark menus have better text contrast over bright backdrops.
+- **Desktop menus** fit the available width. Moving the pointer to another enabled row immediately closes or switches the open submenu, while moving into the submenu keeps its parent row highlighted.
+- **Android menus** keep Glass and Blur backdrops aligned as menus open or are dragged.
 - **Ripple feedback** is now the default indication in `SaltTheme`.
+- **Compose Multiplatform 1.13.0-rc01** updates lazy layout prefetching. Lazy lists, grids, and staggered grids accept configurable cache windows, and pagers support `bringIntoViewSpec`.
+- **Trackpad overscroll** works at both scroll boundaries, including on content that fits entirely in the viewport.
 
-When upgrading desktop code, pass `onVisibleChange` and `onResizeEdgeChange` directly to `SaltWindow` or `SaltDialogWindow`. Remove the type argument from `SaltWindowProperties` and `SaltWindowProperties.default()`.
+### Updating desktop window code
+
+Pass `onVisibleChange` and `onResizeEdgeChange` directly to `SaltWindow` or `SaltDialogWindow`. Remove the type argument from `SaltWindowProperties` and `SaltWindowProperties.default()`.
 
 ## What's new in 3.0.0
 
@@ -90,7 +90,7 @@ commonMain.dependencies {
 
 `salt-ui` already exposes `salt-core` and `salt-adaptive-window` through `api`, so do not add them separately unless you want one of them without the component library. Version list: [Maven Central](https://central.sonatype.com/artifact/io.github.moriafly/salt-ui), [releases](https://github.com/Moriafly/SaltUI/releases).
 
-To try the 3.1 preview, use `3.1.0-alpha02` for every SaltUI dependency.
+To try the 3.1 preview, use `3.1.0-beta01` for every SaltUI dependency.
 
 Wrap your content in `SaltTheme`:
 
@@ -201,6 +201,7 @@ SaltUI performs operations related to internal ART APIs. Please refer to the fol
 | SaltUI | Compose Multiplatform | Jetpack Compose |
 | --- | --- | --- |
 | Development branch | 1.13.0-rc01 | 1.13.0-rc01 |
+| 3.1.0-beta01 | 1.13.0-rc01 | 1.13.0-rc01 |
 | 3.1.0-alpha02 | 1.12.2 | 1.12.2 |
 | 3.1.0-alpha01 | 1.12.2 | 1.12.2 |
 | 3.0.0+ | 1.12.2 | 1.12.2 |
