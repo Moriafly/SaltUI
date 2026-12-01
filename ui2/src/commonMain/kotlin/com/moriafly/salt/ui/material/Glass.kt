@@ -162,6 +162,9 @@ class GlassSource internal constructor() {
 
     @get:JvmSynthetic
     internal val hazeInput = HazeInput.Sources(hazeState)
+
+    internal var exactWindowCutout = false
+
     private val surfaces = mutableStateListOf<GlassSurface>()
     private val fadingLayers by derivedStateOf(structuralEqualityPolicy()) {
         if (surfaces.none { it.bounds != null && !it.properties.useWindowCoordinates }) {
@@ -488,47 +491,51 @@ class GlassSource internal constructor() {
 
             val bounds = surface.bounds ?: return null
             val surfaceCoordinates = bounds.coordinates
-            val surfaceSize = bounds.size
-            if (!surfaceCoordinates.isAttached || surfaceSize.width <= 0 ||
-                surfaceSize.height <= 0
-            ) {
-                return null
-            }
-
-            val sameRoot = bounds.root === sourceRoot
-            val visibleBounds = when {
-                sameRoot -> sourceCoordinates.localBoundingBoxOf(
-                    sourceCoordinates = surfaceCoordinates,
-                    clipBounds = true
-                )
-                properties.useWindowCoordinates -> Rect(Offset.Zero, sourceSize)
-                else -> return null
-            }
-            if (visibleBounds.isEmpty) {
+            val surfaceSize = bounds.size.toSize()
+            if (!surfaceCoordinates.isAttached || surfaceSize.isEmpty()) {
                 return null
             }
 
             val rootWidth = bounds.widthInRoot
             val rootHeight = bounds.heightInRoot
-            if (!rootWidth.isFinite() || !rootHeight.isFinite() ||
-                rootWidth <= CutoutEdgeOverlapPx * 2f || rootHeight <= CutoutEdgeOverlapPx * 2f
+            val exact = properties.useWindowCoordinates && registration.source.exactWindowCutout
+            val edgeOverlap = if (exact) 0f else CutoutEdgeOverlapPx
+            if (minOf(rootWidth, rootHeight) <= edgeOverlap * 2f ||
+                !maxOf(rootWidth, rootHeight).isFinite()
             ) {
                 return null
             }
-            val insetX = CutoutEdgeOverlapPx / rootWidth
-            val insetY = CutoutEdgeOverlapPx / rootHeight
+            val insetX = edgeOverlap / rootWidth
+            val insetY = edgeOverlap / rootHeight
 
             transform.reset()
-            if (sameRoot) {
-                sourceCoordinates.transformFrom(surfaceCoordinates, transform)
-            } else if (!sourceCoordinates.transformFromWindow(surfaceCoordinates)) {
+            val visibleBounds = when {
+                bounds.root === sourceRoot -> {
+                    sourceCoordinates.transformFrom(surfaceCoordinates, transform)
+                    sourceCoordinates.localBoundingBoxOf(
+                        sourceCoordinates = surfaceCoordinates,
+                        clipBounds = true
+                    )
+                }
+
+                properties.useWindowCoordinates &&
+                    sourceCoordinates.transformFromWindow(surfaceCoordinates) -> {
+                    Rect(
+                        offset = Offset.Zero,
+                        size = sourceSize
+                    )
+                }
+
+                else -> return null
+            }
+            if (visibleBounds.isEmpty) {
                 return null
             }
             transform.translate(insetX * surfaceSize.width, insetY * surfaceSize.height)
             transform.scale(x = 1f - 2f * insetX, y = 1f - 2f * insetY)
 
             val outline = properties.shape.createOutline(
-                size = surfaceSize.toSize(),
+                size = surfaceSize,
                 layoutDirection = properties.layoutDirection,
                 density = properties.density
             )
@@ -538,21 +545,20 @@ class GlassSource internal constructor() {
             path.transform(transform)
 
             val shapeBounds = path.getBounds()
-            if (shapeBounds.left >= visibleBounds.left &&
+            val fullyVisible = shapeBounds.left >= visibleBounds.left &&
                 shapeBounds.top >= visibleBounds.top &&
                 shapeBounds.right <= visibleBounds.right &&
                 shapeBounds.bottom <= visibleBounds.bottom
-            ) {
+            if (exact || fullyVisible) {
                 return shapeBounds
             }
 
             visiblePath.reset()
             visiblePath.addRect(visibleBounds)
-            return if (path.op(path, visiblePath, PathOperation.Intersect)) {
-                path.getBounds()
-            } else {
-                null
+            if (!path.op(path, visiblePath, PathOperation.Intersect)) {
+                return null
             }
+            return path.getBounds()
         }
 
         // Same-canvas popups have their own layout roots but use the same window coordinates.
