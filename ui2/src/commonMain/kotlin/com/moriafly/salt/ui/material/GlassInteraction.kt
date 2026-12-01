@@ -53,6 +53,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.util.lerp
 import com.moriafly.salt.ui.UnstableSaltUiApi
@@ -314,17 +315,21 @@ fun rememberGlassInteractionState(): GlassInteractionState {
 }
 
 /**
- * Observe the original hit region without consuming the child's pointer events.
- * A gesture that claims movement cancels the feedback unless [followsConsumedMovement] opts in
- * because the owning control is handling that gesture.
+ * Observe the original hit region. With [consumeDrag], claim movement once it exceeds slop.
+ * Movement consumed by another handler cancels the feedback. [followsConsumedMovement] lets
+ * a control keep the feedback while its own gesture handler consumes the movement.
  */
 @OptIn(UnstableSaltUiApi::class)
 internal fun Modifier.glassPointerInput(
     interaction: GlassInteractionState,
-    followsConsumedMovement: () -> Boolean = { false }
+    followsConsumedMovement: () -> Boolean = { false },
+    consumeDrag: Boolean = false
 ): Modifier =
-    pointerInput(interaction, followsConsumedMovement) {
+    pointerInput(interaction, followsConsumedMovement, consumeDrag) {
         var trackedPointer: PointerId? = null
+        var pressPosition = Offset.Zero
+        var dragSlop = 0f
+        var ownsDrag = false
         try {
             awaitPointerEventScope {
                 while (true) {
@@ -346,26 +351,49 @@ internal fun Modifier.glassPointerInput(
                         }
                         if (down != null && interaction.press(down.position, size)) {
                             trackedPointer = down.id
+                            if (consumeDrag) {
+                                pressPosition = down.position
+                                dragSlop = if (down.type == PointerType.Mouse) {
+                                    0.125.dp.toPx()
+                                } else {
+                                    viewConfiguration.touchSlop
+                                }
+                                ownsDrag = false
+                            }
                         }
                         continue
                     }
 
                     val change = event.changes.firstOrNull { it.id == tracked }
                     if (change == null || !change.pressed) {
+                        val cancelled = change == null || (consumeDrag && change.isConsumed)
                         if (change != null) {
                             interaction.move(change.position)
+                            if (ownsDrag) {
+                                change.consume()
+                            }
                         }
-                        interaction.release(cancelled = change == null)
+                        interaction.release(cancelled = cancelled)
                         trackedPointer = null
                         continue
                     }
 
-                    // Earlier passes let both ancestors and descendants claim this movement.
-                    val claimed = awaitPointerEvent(PointerEventPass.Final)
-                        .changes
-                        .firstOrNull { it.id == tracked }
-                        ?.isConsumed == true
-                    if (claimed && !followsConsumedMovement()) {
+                    val canClaimDrag = consumeDrag &&
+                        (ownsDrag || (change.position - pressPosition).getDistance() >= dragSlop)
+                    if (canClaimDrag) {
+                        // The main pass reaches this surface before its ancestors.
+                        awaitPointerEvent(PointerEventPass.Main)
+                        if (!change.isConsumed) {
+                            change.consume()
+                            ownsDrag = true
+                            interaction.move(change.position)
+                            continue
+                        }
+                    }
+
+                    // Consumption is shared across passes, including changes made by ancestors.
+                    awaitPointerEvent(PointerEventPass.Final)
+                    if (change.isConsumed && !followsConsumedMovement()) {
                         interaction.release(cancelled = true)
                         trackedPointer = null
                     } else {

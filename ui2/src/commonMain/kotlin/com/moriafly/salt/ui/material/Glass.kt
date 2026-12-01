@@ -737,10 +737,13 @@ fun Modifier.glassSource(source: GlassSource): Modifier = glassSource(
  * Ancestor clipping is tracked using rectangular layout bounds.
  * The content and source cutout follow the pressed material as it scales and moves, while the
  * content's hit region remains at its original layout position. The press ends when another
- * gesture, such as scrolling, claims the pointer movement.
+ * gesture, such as scrolling, claims the pointer movement, unless this surface claims the drag
+ * first using [consumeDrag].
  *
  * @param sourceKeys Keys of the layers to sample and clip. Selection ignores key order and skips
  * layers that contain this surface. An empty set selects no layers. Null uses automatic selection.
+ * @param consumeDrag Whether to claim a drag that starts on this surface once the pointer moves
+ * past gesture slop. The glass keeps tracking that pointer until release or cancellation.
  */
 @UnstableSaltUiApi
 @Composable
@@ -749,9 +752,13 @@ fun Modifier.glass(
     shape: RoundedCornerShape = CircleShape,
     effect: GlassEffect = SaltTheme.glassEffect,
     interactionState: GlassInteractionState = rememberGlassInteractionState(),
-    sourceKeys: Set<Any>? = null
+    sourceKeys: Set<Any>? = null,
+    consumeDrag: Boolean = false
 ): Modifier = this
-    .glassPointerInput(interactionState)
+    .glassPointerInput(
+        interaction = interactionState,
+        consumeDrag = consumeDrag
+    )
     // Move the material and its automatically tracked source cutout together.
     .graphicsLayer {
         scaleX = interactionState.scale
@@ -779,6 +786,24 @@ fun Modifier.glass(
     }
     // Reapply the transform to content drawing without changing its hit region.
     .drawGlassInteraction(interactionState)
+
+@Deprecated("Binary compatibility with the keyed overload", level = DeprecationLevel.HIDDEN)
+@UnstableSaltUiApi
+@Composable
+fun Modifier.glass(
+    source: GlassSource,
+    shape: RoundedCornerShape = CircleShape,
+    effect: GlassEffect = SaltTheme.glassEffect,
+    interactionState: GlassInteractionState = rememberGlassInteractionState(),
+    sourceKeys: Set<Any>? = null
+): Modifier = glass(
+    source = source,
+    shape = shape,
+    effect = effect,
+    interactionState = interactionState,
+    sourceKeys = sourceKeys,
+    consumeDrag = false
+)
 
 @Deprecated("Binary compatibility with the unkeyed overload", level = DeprecationLevel.HIDDEN)
 @UnstableSaltUiApi
