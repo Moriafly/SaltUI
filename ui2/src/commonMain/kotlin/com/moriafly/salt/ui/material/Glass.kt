@@ -491,10 +491,8 @@ class GlassSource internal constructor() {
 
             val bounds = surface.bounds ?: return null
             val surfaceCoordinates = bounds.coordinates
-            val surfaceSize = bounds.size
-            if (!surfaceCoordinates.isAttached || surfaceSize.width <= 0 ||
-                surfaceSize.height <= 0
-            ) {
+            val surfaceSize = bounds.size.toSize()
+            if (!surfaceCoordinates.isAttached || surfaceSize.isEmpty()) {
                 return null
             }
 
@@ -515,8 +513,8 @@ class GlassSource internal constructor() {
             val rootHeight = bounds.heightInRoot
             val exact = properties.useWindowCoordinates && registration.source.exactWindowCutout
             val edgeOverlap = if (exact) 0f else CutoutEdgeOverlapPx
-            if (!rootWidth.isFinite() || !rootHeight.isFinite() ||
-                rootWidth <= edgeOverlap * 2f || rootHeight <= edgeOverlap * 2f
+            if (minOf(rootWidth, rootHeight) <= edgeOverlap * 2f ||
+                !maxOf(rootWidth, rootHeight).isFinite()
             ) {
                 return null
             }
@@ -533,7 +531,7 @@ class GlassSource internal constructor() {
             transform.scale(x = 1f - 2f * insetX, y = 1f - 2f * insetY)
 
             val outline = properties.shape.createOutline(
-                size = surfaceSize.toSize(),
+                size = surfaceSize,
                 layoutDirection = properties.layoutDirection,
                 density = properties.density
             )
@@ -543,14 +541,11 @@ class GlassSource internal constructor() {
             path.transform(transform)
 
             val shapeBounds = path.getBounds()
-            if (exact) {
-                return shapeBounds
-            }
-            if (shapeBounds.left >= visibleBounds.left &&
+            val fullyVisible = shapeBounds.left >= visibleBounds.left &&
                 shapeBounds.top >= visibleBounds.top &&
                 shapeBounds.right <= visibleBounds.right &&
                 shapeBounds.bottom <= visibleBounds.bottom
-            ) {
+            if (exact || fullyVisible) {
                 return shapeBounds
             }
 
