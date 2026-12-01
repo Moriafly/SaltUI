@@ -496,19 +496,6 @@ class GlassSource internal constructor() {
                 return null
             }
 
-            val sameRoot = bounds.root === sourceRoot
-            val visibleBounds = when {
-                sameRoot -> sourceCoordinates.localBoundingBoxOf(
-                    sourceCoordinates = surfaceCoordinates,
-                    clipBounds = true
-                )
-                properties.useWindowCoordinates -> Rect(Offset.Zero, sourceSize)
-                else -> return null
-            }
-            if (visibleBounds.isEmpty) {
-                return null
-            }
-
             val rootWidth = bounds.widthInRoot
             val rootHeight = bounds.heightInRoot
             val exact = properties.useWindowCoordinates && registration.source.exactWindowCutout
@@ -522,9 +509,26 @@ class GlassSource internal constructor() {
             val insetY = edgeOverlap / rootHeight
 
             transform.reset()
-            if (sameRoot) {
-                sourceCoordinates.transformFrom(surfaceCoordinates, transform)
-            } else if (!sourceCoordinates.transformFromWindow(surfaceCoordinates)) {
+            val visibleBounds = when {
+                bounds.root === sourceRoot -> {
+                    sourceCoordinates.transformFrom(surfaceCoordinates, transform)
+                    sourceCoordinates.localBoundingBoxOf(
+                        sourceCoordinates = surfaceCoordinates,
+                        clipBounds = true
+                    )
+                }
+
+                properties.useWindowCoordinates &&
+                    sourceCoordinates.transformFromWindow(surfaceCoordinates) -> {
+                    Rect(
+                        offset = Offset.Zero,
+                        size = sourceSize
+                    )
+                }
+
+                else -> return null
+            }
+            if (visibleBounds.isEmpty) {
                 return null
             }
             transform.translate(insetX * surfaceSize.width, insetY * surfaceSize.height)
@@ -551,11 +555,10 @@ class GlassSource internal constructor() {
 
             visiblePath.reset()
             visiblePath.addRect(visibleBounds)
-            return if (path.op(path, visiblePath, PathOperation.Intersect)) {
-                path.getBounds()
-            } else {
-                null
+            if (!path.op(path, visiblePath, PathOperation.Intersect)) {
+                return null
             }
+            return path.getBounds()
         }
 
         // Same-canvas popups have their own layout roots but use the same window coordinates.
