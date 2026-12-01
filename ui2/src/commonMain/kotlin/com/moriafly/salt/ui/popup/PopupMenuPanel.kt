@@ -46,6 +46,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -85,6 +86,7 @@ import com.moriafly.salt.ui.SaltTheme
 import com.moriafly.salt.ui.UnstableSaltUiApi
 import com.moriafly.salt.ui.internal.SmoothRoundedRectangleShape
 import com.moriafly.salt.ui.material.GlassInteractionState
+import com.moriafly.salt.ui.material.GlassSource
 import com.moriafly.salt.ui.material.drawGlassInteraction
 import com.moriafly.salt.ui.material.glassInteractionLight
 import com.moriafly.salt.ui.material.glassPointerInput
@@ -94,6 +96,11 @@ import com.moriafly.salt.ui.rememberScrollState
 import com.moriafly.salt.ui.thenIf
 import com.moriafly.salt.ui.verticalScroll
 import kotlin.math.roundToInt
+
+@OptIn(UnstableSaltUiApi::class)
+private val LocalMenuChildCutoutSource = staticCompositionLocalOf<Lazy<GlassSource>> {
+    error("LocalMenuChildCutoutSource is not provided")
+}
 
 /**
  * Hosts one menu panel in a Compose popup and manages its placement and visibility.
@@ -143,6 +150,18 @@ internal fun PopupMenuPanel(
         )
         val activeDismiss = onDismissRequest.takeIf { expanded }
         val dismissOutside = activeDismiss.takeIf { properties.dismissOnClickOutside }
+        val usesGlass = style.material == PopupMenuMaterial.Glass &&
+            LocalPopupBackdrop.current != null
+        val useSubmenuCutouts = desktop && usesGlass && popupSharesHostCanvas
+        val isSubmenu = properties === MenuSubmenuProperties
+
+        val childCutoutSource = remember {
+            lazy { GlassSource().apply { exactWindowCutout = true } }
+        }
+        val parentCutout = Modifier.thenIf(useSubmenuCutouts && isSubmenu) {
+            val parentCutoutSource = LocalMenuChildCutoutSource.current.value
+            then(parentCutoutSource.windowCutout(DesktopMenuShape))
+        }
 
         Popup(
             onDismissRequest = activeDismiss,
@@ -153,19 +172,32 @@ internal fun PopupMenuPanel(
                 shadowGutter = shadowGutter,
                 dismissFromGutter = dismissOutside.takeIf { inset > 0 }
             ) {
-                MenuSurface(
-                    modifier = modifier,
-                    visible = visible,
-                    placement = { placement },
-                    desktop = desktop,
-                    style = style,
-                    scrollable = scrollable,
-                    useIntrinsicWidth = useIntrinsicWidth,
-                    dropdownSlideSelection = dropdownSlideSelection,
-                    isSlideSelecting = isSlideSelecting,
-                    onDismissOutside = dismissOutside,
-                    content = content
-                )
+                CompositionLocalProvider(
+                    LocalMenuChildCutoutSource provides childCutoutSource
+                ) {
+                    MenuSurface(
+                        modifier = parentCutout
+                            .thenIf(useSubmenuCutouts) {
+                                then(
+                                    GlassSource.SourceElement(
+                                        source = childCutoutSource.value,
+                                        key = null
+                                    )
+                                )
+                            }
+                            .then(modifier),
+                        visible = visible,
+                        placement = { placement },
+                        desktop = desktop,
+                        style = style,
+                        scrollable = scrollable,
+                        useIntrinsicWidth = useIntrinsicWidth,
+                        dropdownSlideSelection = dropdownSlideSelection,
+                        isSlideSelecting = isSlideSelecting,
+                        onDismissOutside = dismissOutside,
+                        content = content
+                    )
+                }
             }
         }
     }
@@ -330,8 +362,12 @@ private fun MenuSurface(
     } else {
         null
     }
-    val menuRadius = if (desktop) 10.dp else mobileMenuCornerRadius()
-    val shape = remember(menuRadius) { SmoothRoundedRectangleShape(menuRadius) }
+    val shape = if (desktop) {
+        DesktopMenuShape
+    } else {
+        val menuRadius = mobileMenuCornerRadius()
+        remember(menuRadius) { SmoothRoundedRectangleShape(menuRadius) }
+    }
     val glassInteraction = if (backdrop != null) rememberGlassInteractionState() else null
     val sampledMotion = motion?.takeIf {
         glassInteraction != null &&
@@ -758,6 +794,7 @@ private class MenuPanelMotion(
 }
 
 internal val DesktopMenuContentPadding = 4.dp
+private val DesktopMenuShape = SmoothRoundedRectangleShape(10.dp)
 private val MobileMenuTravel = 4.dp
 private val MenuShadowGutter = 12.dp
 private val MenuDragLimit = 3.dp

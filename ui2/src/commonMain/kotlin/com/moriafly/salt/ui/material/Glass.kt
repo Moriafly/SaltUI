@@ -162,6 +162,9 @@ class GlassSource internal constructor() {
 
     @get:JvmSynthetic
     internal val hazeInput = HazeInput.Sources(hazeState)
+
+    internal var exactWindowCutout = false
+
     private val surfaces = mutableStateListOf<GlassSurface>()
     private val fadingLayers by derivedStateOf(structuralEqualityPolicy()) {
         if (surfaces.none { it.bounds != null && !it.properties.useWindowCoordinates }) {
@@ -510,13 +513,15 @@ class GlassSource internal constructor() {
 
             val rootWidth = bounds.widthInRoot
             val rootHeight = bounds.heightInRoot
+            val exact = properties.useWindowCoordinates && registration.source.exactWindowCutout
+            val edgeOverlap = if (exact) 0f else CutoutEdgeOverlapPx
             if (!rootWidth.isFinite() || !rootHeight.isFinite() ||
-                rootWidth <= CutoutEdgeOverlapPx * 2f || rootHeight <= CutoutEdgeOverlapPx * 2f
+                rootWidth <= edgeOverlap * 2f || rootHeight <= edgeOverlap * 2f
             ) {
                 return null
             }
-            val insetX = CutoutEdgeOverlapPx / rootWidth
-            val insetY = CutoutEdgeOverlapPx / rootHeight
+            val insetX = edgeOverlap / rootWidth
+            val insetY = edgeOverlap / rootHeight
 
             transform.reset()
             if (sameRoot) {
@@ -538,6 +543,9 @@ class GlassSource internal constructor() {
             path.transform(transform)
 
             val shapeBounds = path.getBounds()
+            if (exact) {
+                return shapeBounds
+            }
             if (shapeBounds.left >= visibleBounds.left &&
                 shapeBounds.top >= visibleBounds.top &&
                 shapeBounds.right <= visibleBounds.right &&

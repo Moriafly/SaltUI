@@ -17,6 +17,7 @@
 
 package com.moriafly.salt.ui.popup
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -59,6 +60,7 @@ import com.moriafly.salt.ui.SaltTheme
 import com.moriafly.salt.ui.Text
 import com.moriafly.salt.ui.UnstableSaltUiApi
 import com.moriafly.salt.ui.ripple
+import com.moriafly.salt.ui.thenIf
 import java.awt.Robot
 import java.awt.event.InputEvent
 import java.awt.event.KeyEvent
@@ -80,7 +82,16 @@ class PopupActionMenuWindowTest {
     @Test
     fun followsTheMouseClickPosition() = exerciseMenuWindow(verifyPointerAnchor = true)
 
-    private fun exerciseMenuWindow(verifyPointerAnchor: Boolean) = runDesktopComposeUiTest {
+    @Test
+    fun glassSubmenuKeepsTheBackgroundVisibleWhereMenusOverlap() = exerciseMenuWindow(
+        verifyPointerAnchor = false,
+        verifyGlassOverlap = true
+    )
+
+    private fun exerciseMenuWindow(
+        verifyPointerAnchor: Boolean,
+        verifyGlassOverlap: Boolean = false
+    ) = runDesktopComposeUiTest {
         lateinit var window: ComposeWindow
         val ordinaryActions = AtomicInteger()
         val childActions = AtomicInteger()
@@ -88,6 +99,7 @@ class PopupActionMenuWindowTest {
         val popupOrigin = AtomicReference(Offset.Zero)
         val triggerFocus = FocusRequester()
         var wideRows by mutableStateOf(false)
+        var underlay by mutableStateOf(Color.Green)
         setContent {
             Window(
                 onCloseRequest = {},
@@ -103,7 +115,9 @@ class PopupActionMenuWindowTest {
                 val configs = SaltConfigs.default(indication = ripple(color = Color.Magenta))
                 SaltTheme(configs = configs) {
                     PopupMenuBackdrop(
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .thenIf(verifyGlassOverlap) { background(underlay) }
                     ) {
                         Box(Modifier.offset(x = 96.dp, y = 84.dp)) {
                             var expanded by remember { mutableStateOf(false) }
@@ -131,13 +145,19 @@ class PopupActionMenuWindowTest {
                             PopupActionMenu(
                                 expanded = expanded,
                                 anchor = anchor,
-                                modifier = Modifier.onGloballyPositioned {
-                                    popupOrigin.set(it.positionInWindow())
-                                },
-                                style = if (verifyPointerAnchor) {
-                                    PopupMenuDefaults.style()
-                                } else {
-                                    PopupMenuDefaults.style(
+                                modifier = Modifier
+                                    .onGloballyPositioned { popupOrigin.set(it.positionInWindow()) }
+                                    .thenIf(verifyGlassOverlap) { background(Color.Magenta) },
+                                style = when {
+                                    verifyGlassOverlap -> PopupMenuDefaults.style(
+                                        tintColor = Color.Transparent,
+                                        borderColor = Color.Transparent,
+                                        backdropColor = Color.White.copy(alpha = 0.25f)
+                                    )
+
+                                    verifyPointerAnchor -> PopupMenuDefaults.style()
+
+                                    else -> PopupMenuDefaults.style(
                                         material = PopupMenuMaterial.Solid,
                                         containerColor = Color.White
                                     )
@@ -203,15 +223,22 @@ class PopupActionMenuWindowTest {
             moveTo(onNodeWithText(text).fetchSemanticsNode().boundsInWindow.center)
         }
 
+        fun pixelAt(position: Offset): java.awt.Color = robot.getPixelColor(
+            window.x + (position.x / transform.scaleX).roundToInt(),
+            window.y + (position.y / transform.scaleY).roundToInt()
+        )
+
         fun rowBackgroundColor(label: String): java.awt.Color {
             val row = onNodeWithText(label).fetchSemanticsNode().boundsInWindow
             val text = onNodeWithText(label, useUnmergedTree = true)
                 .fetchSemanticsNode().boundsInWindow
             // Both rows have an empty leading selection slot. Sample before the text glyphs.
             val x = (row.left + text.left) / 2f
-            return robot.getPixelColor(
-                window.x + (x / transform.scaleX).roundToInt(),
-                window.y + (row.center.y / transform.scaleY).roundToInt()
+            return pixelAt(
+                Offset(
+                    x = x,
+                    y = row.center.y
+                )
             )
         }
 
@@ -276,6 +303,51 @@ class PopupActionMenuWindowTest {
         }
 
         openMenu()
+        if (verifyGlassOverlap) {
+            moveToText("More actions")
+            waitForMenuItem("Child action")
+            val childRow = onNodeWithText("Child action").fetchSemanticsNode().boundsInWindow
+            val overlapX = childRow.left - (3 * transform.scaleX).toFloat()
+            val inside = Offset(
+                x = overlapX,
+                y = childRow.center.y
+            )
+            val outsideCorner = Offset(
+                x = overlapX,
+                y = childRow.top - (2 * transform.scaleY).toFloat()
+            )
+
+            waitUntil(timeoutMillis = 5_000) {
+                val pixel = pixelAt(inside)
+                pixel.green > pixel.red
+            }
+            val corner = pixelAt(outsideCorner)
+            assertTrue(
+                corner.red > corner.green,
+                "The parent should remain visible outside the rounded corner."
+            )
+
+            runOnUiThread { underlay = Color.Blue }
+            waitUntil(timeoutMillis = 5_000) {
+                val pixel = pixelAt(inside)
+                pixel.blue > pixel.green
+            }
+
+            moveToText("Main action")
+            waitForMenuItem("Child action", visible = false)
+            waitUntil(timeoutMillis = 5_000) {
+                val pixel = pixelAt(inside)
+                pixel.red > pixel.green
+            }
+            moveToText("More actions")
+            waitForMenuItem("Child action")
+            moveToText("Child action")
+            click()
+            waitUntil(timeoutMillis = 5_000) { childActions.get() == 1 }
+            waitForMenuItem("Main action", visible = false)
+            return@runDesktopComposeUiTest
+        }
+
         moveToText("Disabled")
         click()
         assertEquals(0, disabledActions.get())
