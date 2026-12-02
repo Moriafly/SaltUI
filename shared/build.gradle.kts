@@ -36,7 +36,9 @@ kotlin {
 
     android {
         namespace = "com.moriafly.salt.ui.sample"
-        compileSdk = 37
+        compileSdk {
+            version = release(37) { minorApiLevel = 1 }
+        }
         minSdk = 24
 
         androidResources {

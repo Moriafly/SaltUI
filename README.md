@@ -59,9 +59,9 @@ All artifacts are published to Maven Central under `io.github.moriafly`. **Keep 
 
 | Artifact | Purpose | Android minSdk |
 | --- | --- | --- |
-| `salt-ui` | The component and theme library | 23 |
+| `salt-ui` | The component and theme library | 24 |
 | `salt-ui-navigation` | Navigation 3 integration (`SaltNavigator`) | 24 |
-| `salt-adaptive-window` | Adaptive window state, size classes, form factors | 23 |
+| `salt-adaptive-window` | Adaptive window state, size classes, form factors | 24 |
 | `salt-core` | Shared primitives used by the modules above | 23 |
 
 `salt-ui` depends on `salt-core` and `salt-adaptive-window` through `api`, so a normal app only adds `salt-ui`.
@@ -71,11 +71,12 @@ All artifacts are published to Maven Central under `io.github.moriafly`. **Keep 
 | Requirement | Version |
 | --- | --- |
 | Kotlin | 2.4.20 |
-| Compose Multiplatform | 1.13.0-rc01 |
-| Android Gradle Plugin | 9.1.1 |
+| Compose Multiplatform | 1.13.0 |
+| Android Gradle Plugin | 9.3.1 |
+| Android compileSdk | 37.1 |
 | JDK | 21 |
 
-Targets: Android (`minSdk` 23), JVM desktop (Windows / macOS / Linux), iOS (`iosArm64`, `iosSimulatorArm64`).
+Targets: Android (`minSdk` 24 for Compose modules), JVM desktop (Windows / macOS / Linux), iOS (`iosArm64`, `iosSimulatorArm64`).
 
 ## Get started
 
@@ -200,7 +201,7 @@ SaltUI performs operations related to internal ART APIs. Please refer to the fol
 
 | SaltUI | Compose Multiplatform | Jetpack Compose |
 | --- | --- | --- |
-| Development branch | 1.13.0-rc01 | 1.13.0-rc01 |
+| Development branch | 1.13.0 | 1.13.0 |
 | 3.1.0-beta01 | 1.13.0-rc01 | 1.13.0-rc01 |
 | 3.1.0-alpha02 | 1.12.2 | 1.12.2 |
 | 3.1.0-alpha01 | 1.12.2 | 1.12.2 |
