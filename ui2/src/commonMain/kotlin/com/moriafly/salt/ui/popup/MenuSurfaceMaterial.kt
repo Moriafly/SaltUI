@@ -202,10 +202,9 @@ private fun Modifier.menuGlass(
                     optics { copy(blurRadius = OpticalSizeValue.Fixed(8.dp)) }
                 }
                 if (isDarkTheme) {
-                    // Match the source-over tint used where the background shows through.
+                    // Keep the sampled background's tone close to the source-over tint.
                     contrast(0f)
                     whitePoint(0f)
-                    chromaMultiplier(1f)
                 }
                 backgroundColor(backdropColor)
                 alpha(1f)

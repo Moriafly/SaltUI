@@ -137,8 +137,8 @@ sealed interface GlassEffect {
     }
 
     /**
-     * Draws glass without an added background color, tint, or color grading. Refraction, blur, and
-     * highlights can still change the apparent color of the content.
+     * Draws glass with a transparent base.
+     * Refraction, blur, and Haze's default chroma adjustment affect the sampled content.
      */
     data object Transparent : GlassEffect
 }

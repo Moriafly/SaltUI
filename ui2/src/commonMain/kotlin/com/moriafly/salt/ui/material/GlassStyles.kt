@@ -55,19 +55,17 @@ internal object GlassStyles {
             sides = 0f
         )
         fallbackColor(Color.Transparent)
-        // Follow SaltTheme for the Regular preset's light or dark appearance.
+        // Use SaltTheme for SaltUI's lighting and tone adjustments.
         if (isDarkTheme) {
             edgeShadow(Color(0x33000000))
             ambientResponse(0.08f)
             contrast(DARK_CONTRAST)
             whitePoint(-0.22f)
-            chromaMultiplier(1.1f)
         } else {
             edgeShadow(GlassDefaults.edgeShadow)
             ambientResponse(GlassDefaults.ambientResponse)
             contrast(GlassDefaults.contrast)
             whitePoint(GlassDefaults.whitePoint)
-            chromaMultiplier(GlassDefaults.chromaMultiplier)
         }
     }
 
@@ -79,9 +77,6 @@ internal object GlassStyles {
             width = 1.dp,
             sides = 0f
         )
-        if (isDarkTheme) {
-            chromaMultiplier(1f)
-        }
     }
 
     // Apply the same lift and tint where the underlying color shows through.
@@ -96,7 +91,6 @@ internal object GlassStyles {
         tint(Color.Transparent)
         contrast(0f)
         whitePoint(0f)
-        chromaMultiplier(1f)
     }
 
     fun blur(isDarkTheme: Boolean): HazeBlurStyle = HazeBlurStyle {

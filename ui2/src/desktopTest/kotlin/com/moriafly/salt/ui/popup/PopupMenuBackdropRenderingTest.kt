@@ -412,7 +412,7 @@ class PopupMenuBackdropRenderingTest {
     }
 
     @Test
-    fun glassMatchesCapturedImageWhenTheSameColorsShowThrough() {
+    fun glassKeepsSimilarBrightnessWhileBoostingSampledBlue() {
         val overlay: @Composable () -> Unit = {
             Canvas(Modifier.fillMaxSize()) {
                 drawRect(Color(0x80D2B8A2), size = Size(size.width / 2f, size.height))
@@ -454,17 +454,20 @@ class PopupMenuBackdropRenderingTest {
             for (x in listOf(120, 239)) {
                 val blendedColor = transparentBackdrop[x, 132].compositeOver(acrylicPixels[x, 132])
                 val composeColor = composeBackdrop[x, 132]
-                val colorDifference = maxOf(
-                    abs(blendedColor.red - composeColor.red),
-                    abs(blendedColor.green - composeColor.green),
-                    abs(blendedColor.blue - composeColor.blue)
+                assertEquals(
+                    expected = blendedColor.luminance(),
+                    actual = composeColor.luminance(),
+                    absoluteTolerance = if (dark) 0.015f else 0.04f,
+                    message = "Expected similar brightness at x=$x, dark=$dark"
                 )
-                val tolerance = if (dark) 0.03f else 0.055f
-                assertTrue(
-                    colorDifference < tolerance,
-                    "Tint differs from the captured image at x=$x, dark=$dark: " +
-                        "$blendedColor vs $composeColor"
-                )
+                if (dark && x == 239) {
+                    val capturedBlueDelta = composeColor.blue - composeColor.red
+                    val blendedBlueDelta = blendedColor.blue - blendedColor.red
+                    assertTrue(
+                        capturedBlueDelta > blendedBlueDelta + 0.025f,
+                        "Expected the sampled blue to be more saturated: $composeColor vs $blendedColor"
+                    )
+                }
             }
         }
     }
