@@ -137,7 +137,7 @@ sealed interface GlassEffect {
     }
 
     /**
-     * Draws glass with a transparent base.
+     * Draws glass with a transparent base and a rim highlight.
      * Refraction, blur, and Haze's default chroma adjustment affect the sampled content.
      */
     data object Transparent : GlassEffect
