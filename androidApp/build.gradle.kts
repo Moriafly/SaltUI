@@ -70,7 +70,9 @@ abstract class NameApk : DefaultTask() {
 
 android {
     namespace = "com.moriafly.salt.sample"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "com.moriafly.salt.ui"

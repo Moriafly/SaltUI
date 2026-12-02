@@ -125,8 +125,10 @@ kotlin {
 
     android {
         namespace = "com.moriafly.salt.ui"
-        compileSdk = 37
-        minSdk = 23
+        compileSdk {
+            version = release(37) { minorApiLevel = 1 }
+        }
+        minSdk = 24
 
         androidResources {
             enable = true
