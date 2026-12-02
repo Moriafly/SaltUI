@@ -30,6 +30,13 @@ import dev.chrisbanes.haze.glass.OpticalSizeValue
 internal object GlassStyles {
     const val DARK_CONTRAST = 0.08f
 
+    /**
+     * Shared base for Regular Glass, Transparent Glass, and glass popup menus.
+     *
+     * Disables Haze's default outline, rim highlight, and fallback scrim so each
+     * caller controls its own appearance. [regularSurface] adds the rim highlight
+     * for Regular Glass.
+     */
     fun regular(isDarkTheme: Boolean): GlassStyle = GlassStyle.regular.then {
         optics {
             copy(
@@ -38,6 +45,16 @@ internal object GlassStyles {
             )
         }
         specularIntensity(0f)
+        edgeOutline(
+            color = Color.Transparent,
+            width = 0.dp
+        )
+        rimHighlight(
+            intensity = 0f,
+            width = 0.dp,
+            sides = 0f
+        )
+        fallbackColor(Color.Transparent)
         // Follow SaltTheme for the Regular preset's light or dark appearance.
         if (isDarkTheme) {
             edgeShadow(Color(0x33000000))
@@ -57,6 +74,11 @@ internal object GlassStyles {
     fun regularSurface(isDarkTheme: Boolean): GlassStyle = regular(isDarkTheme).then {
         contrast(0f)
         whitePoint(regularWhitePoint(isDarkTheme))
+        rimHighlight(
+            intensity = if (isDarkTheme) 0.25f else 0.7f,
+            width = 1.dp,
+            sides = 0f
+        )
         if (isDarkTheme) {
             chromaMultiplier(1f)
         }

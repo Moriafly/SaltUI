@@ -35,7 +35,6 @@ import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -886,10 +885,6 @@ private fun Modifier.glassMaterial(
                     interactionState = interactionState,
                     isDarkTheme = isDarkTheme
                 )
-                    .glassRimHighlight(
-                        shape = shape,
-                        isDarkTheme = isDarkTheme
-                    )
             }
             GlassEffect.Transparent -> {
                 val glassStyle = remember(shape, isDarkTheme) {
@@ -911,34 +906,6 @@ private fun Modifier.glassMaterial(
     }
 }
 
-// Top and bottom rim bands from Haze's Apache-2.0 fallback renderer.
-// Copyright 2025, Christopher Banes and the Haze project contributors.
-// https://github.com/chrisbanes/haze/pull/1746
-private fun Modifier.glassRimHighlight(
-    shape: RoundedCornerShape,
-    isDarkTheme: Boolean
-): Modifier = drawWithCache {
-    val widthPx = 1.dp.toPx()
-    // Haze fades over the last two physical pixels. Use the equivalent solid width while
-    // retaining one visible pixel when the band is wide enough.
-    val bandWidthPx = (widthPx - 1f).coerceAtLeast(minOf(widthPx, 1f))
-    val outline = shape.createOutline(size, layoutDirection, this)
-    val silhouette = Path().apply { addOutline(outline) }
-
-    fun edge(dy: Float): Path {
-        val translated = Path().apply { addPath(silhouette, Offset(0f, dy)) }
-        return Path.combine(PathOperation.Difference, silhouette, translated)
-    }
-
-    val rim = Path.combine(PathOperation.Union, edge(bandWidthPx), edge(-bandWidthPx))
-    // Calibrated against the rendered Haze Regular rim at 100–200% display scale.
-    // https://github.com/chrisbanes/haze/pull/1822
-    val intensity = if (isDarkTheme) 0.25f else 0.7f
-    onDrawBehind {
-        drawPath(rim, Color.White, alpha = intensity * 0.8f)
-    }
-}
-
 @OptIn(UnstableSaltUiApi::class)
 @Composable
 private fun Modifier.refractiveGlass(
@@ -950,7 +917,7 @@ private fun Modifier.refractiveGlass(
     isDarkTheme: Boolean
 ): Modifier {
     val os = OS.current
-    // Haze 2.1's transparent fallback does not replay its source below Android 13.
+    // Older Android renderers can fall back to a transparent material without replaying the source.
     val keepSourceVisible = isBackgroundFullyTransparent &&
         os is OS.Android &&
         os.versionSdk < OS.Android.ANDROID_13
