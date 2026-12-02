@@ -103,7 +103,7 @@ sealed interface GlassEffect {
     ) : GlassEffect
 
     /**
-     * Blurs the source with theme-aware premium material tinting, without glass optics.
+     * Blurs the source and applies the default [Regular] palette as a translucent tint.
      */
     data object Blur : GlassEffect
 
@@ -117,24 +117,11 @@ sealed interface GlassEffect {
      * Use [Color.Transparent] as a tint to disable that theme's coloring.
      */
     data class Regular(
-        val lightColor: Color = DefaultLightColor,
-        val darkColor: Color = DefaultDarkColor,
-        val lightTint: Color = DefaultLightTint,
-        val darkTint: Color = DefaultDarkTint
-    ) : GlassEffect {
-        private companion object {
-            val DefaultLightTint = Color(0x4DFFFFFF)
-            val DefaultDarkTint = Color(0x3D666666)
-            val DefaultLightColor = GlassStyles.regularBackdropColor(
-                tint = DefaultLightTint,
-                isDarkTheme = false
-            )
-            val DefaultDarkColor = GlassStyles.regularBackdropColor(
-                tint = DefaultDarkTint,
-                isDarkTheme = true
-            )
-        }
-    }
+        val lightColor: Color = GlassStyles.RegularLightBackdrop,
+        val darkColor: Color = GlassStyles.RegularDarkBackdrop,
+        val lightTint: Color = GlassStyles.RegularLightTint,
+        val darkTint: Color = GlassStyles.RegularDarkTint
+    ) : GlassEffect
 
     /**
      * Draws glass with a transparent base and a rim highlight.
@@ -857,7 +844,12 @@ private fun Modifier.glassMaterial(
                         shape = shape
                     )
                 } else {
-                    val style = remember(isDarkTheme) { GlassStyles.blur(isDarkTheme) }
+                    val style = remember { GlassStyles.blur() }
+                    val backdropColor = if (isDarkTheme) {
+                        GlassStyles.RegularDarkBackdrop
+                    } else {
+                        GlassStyles.RegularLightBackdrop
+                    }
                     then(selection.trackAncestors())
                         .then(selection.cutout(shape))
                         .clip(shape)
@@ -865,6 +857,8 @@ private fun Modifier.glassMaterial(
                             input = selection.input,
                             style = style
                         )
+                        // Cover both sampled and uncovered pixels with the same tint.
+                        .background(backdropColor)
                 }
             }
             is GlassEffect.Regular -> {

@@ -17,18 +17,27 @@
 
 package com.moriafly.salt.ui.material
 
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.blur.HazeBlurStyle
-import dev.chrisbanes.haze.blur.HazeColorEffect
 import dev.chrisbanes.haze.glass.GlassDefaults
 import dev.chrisbanes.haze.glass.GlassStyle
 import dev.chrisbanes.haze.glass.OpticalSizeValue
 
 internal object GlassStyles {
     const val DARK_CONTRAST = 0.08f
+
+    val RegularLightTint = Color(0x4DFFFFFF)
+    val RegularDarkTint = Color(0x3D666666)
+    val RegularLightBackdrop = regularBackdropColor(
+        tint = RegularLightTint,
+        isDarkTheme = false
+    )
+    val RegularDarkBackdrop = regularBackdropColor(
+        tint = RegularDarkTint,
+        isDarkTheme = true
+    )
 
     /**
      * Shared base for Regular Glass, Transparent Glass, and glass popup menus.
@@ -79,14 +88,6 @@ internal object GlassStyles {
         )
     }
 
-    // Apply the same lift and tint where the underlying color shows through.
-    fun regularBackdropColor(
-        tint: Color,
-        isDarkTheme: Boolean
-    ): Color = tint.compositeOver(Color.White.copy(alpha = regularWhitePoint(isDarkTheme)))
-
-    private fun regularWhitePoint(isDarkTheme: Boolean): Float = if (isDarkTheme) 0.05f else 0.20f
-
     fun transparent(isDarkTheme: Boolean): GlassStyle = regular(isDarkTheme).then {
         tint(Color.Transparent)
         contrast(0f)
@@ -98,39 +99,18 @@ internal object GlassStyles {
         )
     }
 
-    fun blur(isDarkTheme: Boolean): HazeBlurStyle = HazeBlurStyle {
+    fun blur(): HazeBlurStyle = HazeBlurStyle {
         backgroundColor(Color.Transparent)
-        colorEffects(
-            if (isDarkTheme) {
-                listOf(
-                    HazeColorEffect.tint(color = Color(0x35666666)),
-                    HazeColorEffect.tint(
-                        color = Color(0x15333333),
-                        blendMode = BlendMode.Softlight
-                    ),
-                    HazeColorEffect.tint(
-                        color = Color(0x99000000),
-                        blendMode = BlendMode.Overlay
-                    ),
-                    HazeColorEffect.tint(
-                        color = Color(0x18000000),
-                        blendMode = BlendMode.Luminosity
-                    )
-                )
-            } else {
-                listOf(
-                    HazeColorEffect.tint(
-                        color = Color(0x65DBDBDB),
-                        blendMode = BlendMode.Softlight
-                    ),
-                    HazeColorEffect.tint(
-                        color = Color(0x38EFEFEF),
-                        blendMode = BlendMode.Plus
-                    )
-                )
-            }
-        )
+        colorEffects(emptyList())
         blurRadius(16.dp)
-        noiseFactor(0.01f)
+        noiseFactor(0f)
     }
+
+    // Apply the same lift and tint where the underlying color shows through.
+    private fun regularBackdropColor(
+        tint: Color,
+        isDarkTheme: Boolean
+    ): Color = tint.compositeOver(Color.White.copy(alpha = regularWhitePoint(isDarkTheme)))
+
+    private fun regularWhitePoint(isDarkTheme: Boolean): Float = if (isDarkTheme) 0.05f else 0.20f
 }
