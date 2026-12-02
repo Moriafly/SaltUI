@@ -45,6 +45,23 @@ fun MaterialScreen(contentPadding: PaddingValues) {
                 text = "Dark theme"
             )
 
+            val glassStyle = AppConfig.glassStyle
+            ItemDropdown(
+                text = "Glass style",
+                value = glassStyle.name
+            ) {
+                AppConfig.GlassStyle.entries.forEach { style ->
+                    PopupMenuItem(
+                        onClick = {
+                            AppConfig.glassStyle = style
+                            state.dismiss()
+                        },
+                        selected = style == glassStyle,
+                        text = style.name
+                    )
+                }
+            }
+
             val supportedWindowBackgrounds = AppConfig.supportedWindowBackgrounds
             if (supportedWindowBackgrounds.isNotEmpty()) {
                 val windowBackground = AppConfig.windowBackground

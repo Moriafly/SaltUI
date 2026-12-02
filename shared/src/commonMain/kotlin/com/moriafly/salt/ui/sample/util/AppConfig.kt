@@ -21,14 +21,25 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.moriafly.salt.ui.UnstableSaltUiApi
+import com.moriafly.salt.ui.material.GlassEffect
 import com.moriafly.salt.ui.screen.BasicScreenStyle
 
 @OptIn(UnstableSaltUiApi::class)
 object AppConfig {
     var isDarkTheme by mutableStateOf(false)
+    internal var glassStyle by mutableStateOf(GlassStyle.Regular)
     var titleBarBackdropType by mutableStateOf(BasicScreenStyle.TitleBarBackdropType.default())
     var windowBackground by mutableStateOf(WindowBackground.Default)
     var supportedWindowBackgrounds: List<WindowBackground> = emptyList()
+
+    internal enum class GlassStyle(
+        val effect: GlassEffect
+    ) {
+        Solid(GlassEffect.Solid()),
+        Blur(GlassEffect.Blur),
+        Regular(GlassEffect.Regular()),
+        Transparent(GlassEffect.Transparent)
+    }
 
     enum class WindowBackground(
         val label: String

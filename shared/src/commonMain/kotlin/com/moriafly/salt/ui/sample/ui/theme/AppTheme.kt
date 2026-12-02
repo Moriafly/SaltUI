@@ -37,6 +37,7 @@ fun AppTheme(
         basicScreenStyle = BasicScreenStyle.default(
             titleBarBackdropType = AppConfig.titleBarBackdropType
         ),
+        glassEffect = AppConfig.glassStyle.effect,
         content = content
     )
 }
