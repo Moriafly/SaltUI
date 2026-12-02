@@ -26,6 +26,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.gestures.DragScope
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -43,10 +44,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.expand
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -328,6 +331,11 @@ fun rememberBottomSheetState(
  * @param sheetPeekHeight the height of the bottom sheet when it is collapsed. If the peek height
  * equals the sheet's full height, the sheet will only have a collapsed state.
  * @param nestedScrollConnection the [NestedScrollConnection] to be used by the [sheetContent].
+ * @param sheetPointerInputEnabled whether the sheet surface blocks pointer input behind it.
+ * Sheet gestures and pointer input in [sheetContent] have their own settings.
+ * With [sheetGesturesEnabled] set to `true`, the drag handler can still block clicks within
+ * the sheet bounds. To let clicks reach [content] through the sheet, set both options to
+ * `false` and keep that area of [sheetContent] free of pointer handlers.
  * @param content the main content of the screen. You should use the provided [PaddingValues] to
  * properly offset the content, so that it is not obstructed by the bottom sheet when collapsed.
  */
@@ -346,6 +354,7 @@ fun BottomSheetScaffold(
                 orientation = Orientation.Vertical
             )
         },
+    sheetPointerInputEnabled: Boolean = true,
     content: @Composable (PaddingValues) -> Unit
 ) {
     Surface(
@@ -366,6 +375,7 @@ fun BottomSheetScaffold(
                         .fillMaxWidth()
                         .requiredHeightIn(min = sheetPeekHeight),
                     sheetGesturesEnabled = sheetGesturesEnabled,
+                    sheetPointerInputEnabled = sheetPointerInputEnabled,
                     sheetPeekHeight = sheetPeekHeight,
                     content = sheetContent
                 )
@@ -409,14 +419,15 @@ private fun BottomSheetScaffoldLayout(
 private fun BottomSheet(
     state: BottomSheetState,
     sheetGesturesEnabled: Boolean,
+    sheetPointerInputEnabled: Boolean,
     sheetPeekHeight: Dp,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val peekHeightPx = with(LocalDensity.current) { sheetPeekHeight.toPx() }
-    Surface(
-        modifier
+    Box(
+        modifier = modifier
             .draggableAnchors(state.anchoredDraggableState, Orientation.Vertical) {
                 sheetSize,
                 constraints
@@ -436,13 +447,15 @@ private fun BottomSheet(
                     }
                 return@draggableAnchors newAnchors to newTarget
             }
-            .anchoredDraggable(
-                state = state.anchoredDraggableState,
-                orientation = Orientation.Vertical,
-                enabled = sheetGesturesEnabled,
-                // TODO Find a better way to handle events, respond drags but ignoring click events
-                startDragImmediately = false
-            )
+            .thenIf(sheetGesturesEnabled) {
+                // A disabled drag node still participates in pointer hit testing.
+                anchoredDraggable(
+                    state = state.anchoredDraggableState,
+                    orientation = Orientation.Vertical,
+                    // TODO Find a better way to handle events, respond drags but ignoring click events
+                    startDragImmediately = false
+                )
+            }
             .semantics {
                 // If we don't have anchors yet, or have only one anchor we don't want any
                 // accessibility actions
@@ -464,6 +477,13 @@ private fun BottomSheet(
                     }
                 }
             }
+            .semantics {
+                isTraversalGroup = true
+            }
+            .thenIf(sheetPointerInputEnabled) {
+                pointerInput(Unit) {}
+            },
+        propagateMinConstraints = true
     ) {
         Column {
             content()
