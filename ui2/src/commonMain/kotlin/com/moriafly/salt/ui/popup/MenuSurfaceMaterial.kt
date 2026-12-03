@@ -41,10 +41,11 @@ import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
-import com.moriafly.salt.core.os.OS
 import com.moriafly.salt.ui.UnstableSaltUiApi
 import com.moriafly.salt.ui.internal.SmoothRoundedRectangleShape
+import com.moriafly.salt.ui.material.GlassEffect
 import com.moriafly.salt.ui.material.GlassStyles
+import com.moriafly.salt.ui.material.glassRimHighlight
 import com.moriafly.salt.ui.thenIf
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.blur.HazeBlurStyle
@@ -57,7 +58,7 @@ internal val LocalMenuGlassFeedbackColor = staticCompositionLocalOf { Color.Unsp
 
 @OptIn(UnstableSaltUiApi::class)
 internal fun PopupMenuStyle.darkGlassLuminanceLimit(textColor: Color): Float? {
-    if (material.withAndroidFallback() != PopupMenuMaterial.Glass ||
+    if (glassEffect !is GlassEffect.Regular ||
         !tintColor.isSpecified || tintColor.alpha == 0f || !textColor.isSpecified
     ) {
         return null
@@ -113,10 +114,24 @@ internal fun Modifier.menuMaterial(
     isDarkTheme: Boolean,
     maxGlassLuminance: Float?
 ): Modifier {
+    val effect = style.glassEffect
+    val drawRim = when (effect) {
+        is GlassEffect.Solid, GlassEffect.Blur -> true
+        GlassEffect.Transparent -> backdrop == null
+        is GlassEffect.Regular -> false
+    }
     val surface = menuEdge(shape = shape, color = style.borderColor)
-    val material = style.material.withAndroidFallback()
-    if (backdrop == null || material == PopupMenuMaterial.Solid) {
-        return surface.thenIf(style.containerColor.isSpecified) { background(style.containerColor) }
+        .thenIf(drawRim) {
+            glassRimHighlight(
+                shape = shape,
+                isDarkTheme = isDarkTheme
+            )
+        }
+    if (backdrop == null || effect is GlassEffect.Solid) {
+        val color = style.containerColor
+        return surface
+            .thenIf(backdrop != null && color.alpha == 1f) { then(backdrop.cutout(shape)) }
+            .thenIf(color.isSpecified) { background(color) }
     }
 
     val backdropColor = style.backdropColor.takeOrElse { Color.Transparent }
@@ -129,7 +144,7 @@ internal fun Modifier.menuMaterial(
         .then(backdrop.cutout(shape))
         .thenIf(backdropColor.alpha == 1f) { background(backdropColor) }
 
-    return if (material == PopupMenuMaterial.Blur) {
+    return if (effect == GlassEffect.Blur) {
         sampledSurface.menuBlur(
             input = backdrop.input,
             backdropColor = backdropColor,
@@ -142,19 +157,9 @@ internal fun Modifier.menuMaterial(
             tintColor = tintColor,
             cornerRadius = shape.radius,
             isDarkTheme = isDarkTheme,
+            isTransparent = effect == GlassEffect.Transparent,
             diffuseBackdrop = maxGlassLuminance != null
         )
-    }
-}
-
-@OptIn(UnstableSaltUiApi::class)
-internal fun PopupMenuMaterial.withAndroidFallback(): PopupMenuMaterial {
-    val android = OS.current as? OS.Android ?: return this
-    return when {
-        android.versionSdk < OS.Android.ANDROID_12 -> PopupMenuMaterial.Solid
-        this == PopupMenuMaterial.Glass && android.versionSdk < OS.Android.ANDROID_13 ->
-            PopupMenuMaterial.Blur
-        else -> this
     }
 }
 
@@ -189,27 +194,37 @@ private fun Modifier.menuGlass(
     tintColor: Color,
     cornerRadius: Dp,
     isDarkTheme: Boolean,
+    isTransparent: Boolean,
     diffuseBackdrop: Boolean
 ): Modifier {
-    val style = remember(cornerRadius, isDarkTheme, backdropColor, tintColor, diffuseBackdrop) {
-        GlassStyles
-            .regular(isDarkTheme)
-            .then {
-                // The optical mask is round-rect; the popup still clips to its smooth outline.
-                shape(RoundedCornerShape(cornerRadius))
-                tint(tintColor)
-                if (diffuseBackdrop) {
-                    optics { copy(blurRadius = OpticalSizeValue.Fixed(8.dp)) }
-                }
-                if (isDarkTheme) {
-                    // Match the source-over tint used where the background shows through.
-                    contrast(0f)
-                    whitePoint(0f)
-                    chromaMultiplier(1f)
-                }
-                backgroundColor(backdropColor)
-                alpha(1f)
+    val style = remember(
+        cornerRadius,
+        isDarkTheme,
+        backdropColor,
+        tintColor,
+        isTransparent,
+        diffuseBackdrop
+    ) {
+        val base = if (isTransparent) {
+            GlassStyles.transparent(isDarkTheme)
+        } else {
+            GlassStyles.regular(isDarkTheme)
+        }
+        base.then {
+            // The optical mask is round-rect; the popup still clips to its smooth outline.
+            shape(RoundedCornerShape(cornerRadius))
+            tint(tintColor)
+            if (diffuseBackdrop) {
+                optics { copy(blurRadius = OpticalSizeValue.Fixed(8.dp)) }
             }
+            if (isDarkTheme && !isTransparent) {
+                // Keep the sampled background's tone close to the source-over tint.
+                contrast(0f)
+                whitePoint(0f)
+            }
+            backgroundColor(backdropColor)
+            alpha(1f)
+        }
     }
     return hazeGlass(input = input, style = style)
 }

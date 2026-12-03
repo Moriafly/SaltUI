@@ -35,7 +35,6 @@ import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -96,15 +95,17 @@ import kotlin.math.floor
 @Immutable
 sealed interface GlassEffect {
     /**
-     * Draws the color for the current theme, including its alpha, without processing the source.
+     * Draws the color for the current theme with its supplied alpha.
+     * The default opaque colors match Regular over the default theme backgrounds.
+     * An opaque fill cuts out its footprint from the selected source.
      */
     data class Solid(
-        val lightColor: Color = Color(0x99FFFFFF),
-        val darkColor: Color = Color(0x99181818)
+        val lightColor: Color = GlassStyles.SolidLightColor,
+        val darkColor: Color = GlassStyles.SolidDarkColor
     ) : GlassEffect
 
     /**
-     * Blurs the source with theme-aware premium material tinting, without glass optics.
+     * Blurs the source and applies the default [Regular] palette as a translucent tint.
      */
     data object Blur : GlassEffect
 
@@ -118,28 +119,15 @@ sealed interface GlassEffect {
      * Use [Color.Transparent] as a tint to disable that theme's coloring.
      */
     data class Regular(
-        val lightColor: Color = DefaultLightColor,
-        val darkColor: Color = DefaultDarkColor,
-        val lightTint: Color = DefaultLightTint,
-        val darkTint: Color = DefaultDarkTint
-    ) : GlassEffect {
-        private companion object {
-            val DefaultLightTint = Color(0x4DFFFFFF)
-            val DefaultDarkTint = Color(0x3D666666)
-            val DefaultLightColor = GlassStyles.regularBackdropColor(
-                tint = DefaultLightTint,
-                isDarkTheme = false
-            )
-            val DefaultDarkColor = GlassStyles.regularBackdropColor(
-                tint = DefaultDarkTint,
-                isDarkTheme = true
-            )
-        }
-    }
+        val lightColor: Color = GlassStyles.RegularLightBackdrop,
+        val darkColor: Color = GlassStyles.RegularDarkBackdrop,
+        val lightTint: Color = GlassStyles.RegularLightTint,
+        val darkTint: Color = GlassStyles.RegularDarkTint
+    ) : GlassEffect
 
     /**
-     * Draws glass without an added background color, tint, or color grading. Refraction, blur, and
-     * highlights can still change the apparent color of the content.
+     * Draws glass with a transparent base and a rim highlight.
+     * Refraction, blur, and Haze's default chroma adjustment affect the sampled content.
      */
     data object Transparent : GlassEffect
 }
@@ -735,8 +723,9 @@ fun Modifier.glassSource(source: GlassSource): Modifier = glassSource(
  * [SaltTheme.configs]. [interactionState] can be shared with other content to follow the surface.
  * Add click handling separately.
  *
- * Source content in the same Compose hierarchy is clipped beneath glass surfaces while remaining
- * available as input to the effect. Solid surfaces do not capture or clip source content.
+ * Effects that sample source content clip it beneath the surface in the same Compose hierarchy
+ * while retaining it as input. An opaque [GlassEffect.Solid] fill clips the selected source
+ * without sampling it. A translucent Solid fill draws over the source.
  * Sources should be drawn before their glass surfaces.
  * On Android below 13, transparent glass leaves the original source visible during fallback.
  * The cutout fades with graphics layer opacity driven by Compose state.
@@ -846,19 +835,36 @@ private fun Modifier.glassMaterial(
             )
         }
         when (effect) {
-            is GlassEffect.Solid -> background(
-                color = if (isDarkTheme) effect.darkColor else effect.lightColor,
-                shape = shape
-            )
+            is GlassEffect.Solid -> {
+                val color = if (isDarkTheme) effect.darkColor else effect.lightColor
+                this
+                    .thenIf(color.alpha == 1f) {
+                        then(selection.trackAncestors())
+                            .then(selection.cutout(shape))
+                    }
+                    .background(
+                        color = color,
+                        shape = shape
+                    )
+                    .glassRimHighlight(
+                        shape = shape,
+                        isDarkTheme = isDarkTheme
+                    )
+            }
             GlassEffect.Blur -> {
                 val os = OS.current
-                if (os is OS.Android && os.versionSdk < OS.Android.ANDROID_12) {
+                val surface = if (os is OS.Android && os.versionSdk < OS.Android.ANDROID_12) {
                     background(
                         color = SaltTheme.colors.subBackground,
                         shape = shape
                     )
                 } else {
-                    val style = remember(isDarkTheme) { GlassStyles.blur(isDarkTheme) }
+                    val style = remember { GlassStyles.blur() }
+                    val backdropColor = if (isDarkTheme) {
+                        GlassStyles.RegularDarkBackdrop
+                    } else {
+                        GlassStyles.RegularLightBackdrop
+                    }
                     then(selection.trackAncestors())
                         .then(selection.cutout(shape))
                         .clip(shape)
@@ -866,7 +872,13 @@ private fun Modifier.glassMaterial(
                             input = selection.input,
                             style = style
                         )
+                        // Cover both sampled and uncovered pixels with the same tint.
+                        .background(backdropColor)
                 }
+                surface.glassRimHighlight(
+                    shape = shape,
+                    isDarkTheme = isDarkTheme
+                )
             }
             is GlassEffect.Regular -> {
                 val backgroundColor = if (isDarkTheme) effect.darkColor else effect.lightColor
@@ -886,10 +898,6 @@ private fun Modifier.glassMaterial(
                     interactionState = interactionState,
                     isDarkTheme = isDarkTheme
                 )
-                    .glassRimHighlight(
-                        shape = shape,
-                        isDarkTheme = isDarkTheme
-                    )
             }
             GlassEffect.Transparent -> {
                 val glassStyle = remember(shape, isDarkTheme) {
@@ -911,34 +919,6 @@ private fun Modifier.glassMaterial(
     }
 }
 
-// Top and bottom rim bands from Haze's Apache-2.0 fallback renderer.
-// Copyright 2025, Christopher Banes and the Haze project contributors.
-// https://github.com/chrisbanes/haze/pull/1746
-private fun Modifier.glassRimHighlight(
-    shape: RoundedCornerShape,
-    isDarkTheme: Boolean
-): Modifier = drawWithCache {
-    val widthPx = 1.dp.toPx()
-    // Haze fades over the last two physical pixels. Use the equivalent solid width while
-    // retaining one visible pixel when the band is wide enough.
-    val bandWidthPx = (widthPx - 1f).coerceAtLeast(minOf(widthPx, 1f))
-    val outline = shape.createOutline(size, layoutDirection, this)
-    val silhouette = Path().apply { addOutline(outline) }
-
-    fun edge(dy: Float): Path {
-        val translated = Path().apply { addPath(silhouette, Offset(0f, dy)) }
-        return Path.combine(PathOperation.Difference, silhouette, translated)
-    }
-
-    val rim = Path.combine(PathOperation.Union, edge(bandWidthPx), edge(-bandWidthPx))
-    // Calibrated against the rendered Haze Regular rim at 100–200% display scale.
-    // https://github.com/chrisbanes/haze/pull/1822
-    val intensity = if (isDarkTheme) 0.25f else 0.7f
-    onDrawBehind {
-        drawPath(rim, Color.White, alpha = intensity * 0.8f)
-    }
-}
-
 @OptIn(UnstableSaltUiApi::class)
 @Composable
 private fun Modifier.refractiveGlass(
@@ -950,7 +930,7 @@ private fun Modifier.refractiveGlass(
     isDarkTheme: Boolean
 ): Modifier {
     val os = OS.current
-    // Haze 2.1's transparent fallback does not replay its source below Android 13.
+    // Older Android renderers can fall back to a transparent material without replaying the source.
     val keepSourceVisible = isBackgroundFullyTransparent &&
         os is OS.Android &&
         os.versionSdk < OS.Android.ANDROID_13

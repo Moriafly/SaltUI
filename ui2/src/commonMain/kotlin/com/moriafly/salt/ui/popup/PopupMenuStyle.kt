@@ -27,22 +27,15 @@ import androidx.compose.ui.graphics.takeOrElse
 import com.moriafly.salt.core.os.OS
 import com.moriafly.salt.ui.SaltTheme
 import com.moriafly.salt.ui.UnstableSaltUiApi
+import com.moriafly.salt.ui.material.GlassEffect
 import com.moriafly.salt.ui.material.GlassStyles
+import com.moriafly.salt.ui.material.LocalGlassEffect
 import dev.chrisbanes.haze.glass.GlassDefaults
-
-/**
- * Chooses how the menu surface uses its backdrop.
- */
-@UnstableSaltUiApi
-enum class PopupMenuMaterial {
-    Glass,
-    Blur,
-    Solid
-}
 
 /**
  * Appearance shared by a menu and its submenus.
  *
+ * [glassEffect] selects how the menu draws over its backdrop.
  * [containerColor] fills solid menus and provides the fallback without a sampled backdrop.
  * [tintColor] colors the sampled backdrop. Use its alpha to control the tint strength.
  * [borderColor] draws the outline. Use [Color.Transparent] to hide it.
@@ -51,7 +44,7 @@ enum class PopupMenuMaterial {
 @Immutable
 @UnstableSaltUiApi
 data class PopupMenuStyle(
-    val material: PopupMenuMaterial,
+    val glassEffect: GlassEffect,
     val containerColor: Color,
     val tintColor: Color,
     val borderColor: Color,
@@ -61,20 +54,17 @@ data class PopupMenuStyle(
 @UnstableSaltUiApi
 object PopupMenuDefaults {
     /**
-     * Resolves a menu style from the current theme. The container defaults to the theme's popup
-     * color. Desktop light Glass uses a weaker default white tint to let more backdrop show through.
-     * Dark Glass uses a more translucent tint calibrated to the theme background.
-     * The outline uses the theme stroke in light mode and white at 16% in dark mode.
-     * The fill behind Glass combines the tint with the light theme's white-point adjustment.
-     * The fill behind Blur uses up to 26% opacity in light mode and 34% in dark mode.
+     * Resolves a menu style using [LocalGlassEffect] by default. Solid uses its theme color and
+     * Transparent uses a clear container and backdrop. Regular combines menu-specific colors with
+     * any custom tint or backdrop colors from the effect. Explicit style colors take precedence.
      */
     @Composable
     @ReadOnlyComposable
     fun style(
-        material: PopupMenuMaterial = PopupMenuMaterial.Glass,
-        containerColor: Color = SaltTheme.colors.popup,
+        glassEffect: GlassEffect = LocalGlassEffect.current,
+        containerColor: Color = defaultContainerColor(glassEffect),
         tintColor: Color = defaultTintColor(
-            material = material,
+            glassEffect = glassEffect,
             containerColor = containerColor
         ),
         borderColor: Color = if (SaltTheme.configs.isDarkTheme) {
@@ -83,12 +73,12 @@ object PopupMenuDefaults {
             SaltTheme.colors.stroke
         },
         backdropColor: Color = defaultBackdropColor(
-            material = material,
+            glassEffect = glassEffect,
             containerColor = containerColor,
             tintColor = tintColor
         )
     ): PopupMenuStyle = PopupMenuStyle(
-        material = material,
+        glassEffect = glassEffect,
         containerColor = containerColor,
         tintColor = tintColor,
         borderColor = borderColor,
@@ -97,21 +87,47 @@ object PopupMenuDefaults {
 
     @Composable
     @ReadOnlyComposable
+    internal fun defaultContainerColor(glassEffect: GlassEffect): Color = when (glassEffect) {
+        is GlassEffect.Solid -> if (SaltTheme.configs.isDarkTheme) {
+            glassEffect.darkColor
+        } else {
+            glassEffect.lightColor
+        }
+        GlassEffect.Transparent -> Color.Transparent
+        else -> SaltTheme.colors.popup
+    }
+
+    @Composable
+    @ReadOnlyComposable
     private fun defaultTintColor(
-        material: PopupMenuMaterial,
+        glassEffect: GlassEffect,
         containerColor: Color
     ): Color {
+        if (glassEffect == GlassEffect.Transparent) {
+            return Color.Transparent
+        }
         val isDarkTheme = SaltTheme.configs.isDarkTheme
+        if (glassEffect is GlassEffect.Regular) {
+            val tint = if (isDarkTheme) glassEffect.darkTint else glassEffect.lightTint
+            val defaultTint = if (isDarkTheme) {
+                GlassStyles.RegularDarkTint
+            } else {
+                GlassStyles.RegularLightTint
+            }
+            if (tint != defaultTint) {
+                return tint
+            }
+        }
         val maxTintAlpha = when {
             isDarkTheme -> 0.78f
-            material == PopupMenuMaterial.Glass &&
+            glassEffect is GlassEffect.Regular &&
                 OS.isDesktop() &&
                 containerColor == Color.White -> 0.10f
             else -> 0.60f
         }
         val tint = containerColor.withMaxAlpha(maxTintAlpha)
         val preferredAlpha = 0.10f
-        if (!isDarkTheme || material != PopupMenuMaterial.Glass || tint.alpha <= preferredAlpha) {
+        if (!isDarkTheme || glassEffect !is GlassEffect.Regular || tint.alpha <= preferredAlpha) {
             return tint
         }
 
@@ -164,15 +180,27 @@ object PopupMenuDefaults {
     @Composable
     @ReadOnlyComposable
     private fun defaultBackdropColor(
-        material: PopupMenuMaterial,
+        glassEffect: GlassEffect,
         containerColor: Color,
         tintColor: Color
     ): Color {
+        if (glassEffect == GlassEffect.Transparent) {
+            return Color.Transparent
+        }
         val isDarkTheme = SaltTheme.configs.isDarkTheme
-        if (material != PopupMenuMaterial.Glass) {
+        if (glassEffect !is GlassEffect.Regular) {
             return containerColor.withMaxAlpha(if (isDarkTheme) 0.34f else 0.26f)
         }
 
+        val color = if (isDarkTheme) glassEffect.darkColor else glassEffect.lightColor
+        val defaultColor = if (isDarkTheme) {
+            GlassStyles.RegularDarkBackdrop
+        } else {
+            GlassStyles.RegularLightBackdrop
+        }
+        if (color != defaultColor) {
+            return color
+        }
         val tint = tintColor.takeOrElse { Color.Transparent }
         return if (isDarkTheme) {
             tint

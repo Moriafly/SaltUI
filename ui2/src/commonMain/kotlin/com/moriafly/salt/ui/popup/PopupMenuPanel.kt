@@ -85,6 +85,7 @@ import com.moriafly.salt.core.os.OS
 import com.moriafly.salt.ui.SaltTheme
 import com.moriafly.salt.ui.UnstableSaltUiApi
 import com.moriafly.salt.ui.internal.SmoothRoundedRectangleShape
+import com.moriafly.salt.ui.material.GlassEffect
 import com.moriafly.salt.ui.material.GlassInteractionState
 import com.moriafly.salt.ui.material.GlassSource
 import com.moriafly.salt.ui.material.drawGlassInteraction
@@ -150,9 +151,10 @@ internal fun PopupMenuPanel(
         )
         val activeDismiss = onDismissRequest.takeIf { expanded }
         val dismissOutside = activeDismiss.takeIf { properties.dismissOnClickOutside }
-        val usesGlass = style.material == PopupMenuMaterial.Glass &&
+        val effect = style.glassEffect
+        val usesRefraction = effect is GlassEffect.Regular || effect == GlassEffect.Transparent
+        val useSubmenuCutouts = desktop && popupSharesHostCanvas && usesRefraction &&
             LocalPopupBackdrop.current != null
-        val useSubmenuCutouts = desktop && usesGlass && popupSharesHostCanvas
         val isSubmenu = properties === MenuSubmenuProperties
 
         val childCutoutSource = remember {
@@ -351,11 +353,7 @@ private fun MenuSurface(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val motion = if (desktop) null else rememberMenuPanelMotion(visible, placement)
-    val backdrop = if (style.material == PopupMenuMaterial.Solid) {
-        null
-    } else {
-        LocalPopupBackdrop.current
-    }
+    val backdrop = LocalPopupBackdrop.current
     val dark = SaltTheme.configs.isDarkTheme
     val maxGlassLuminance = if (dark && backdrop != null) {
         style.darkGlassLuminanceLimit(SaltTheme.colors.text)
@@ -368,12 +366,12 @@ private fun MenuSurface(
         val menuRadius = mobileMenuCornerRadius()
         remember(menuRadius) { SmoothRoundedRectangleShape(menuRadius) }
     }
-    val glassInteraction = if (backdrop != null) rememberGlassInteractionState() else null
-    val sampledMotion = motion?.takeIf {
-        glassInteraction != null &&
-            OS.isAndroid() &&
-            style.material.withAndroidFallback() != PopupMenuMaterial.Solid
+    val glassInteraction = if (backdrop != null && style.glassEffect !is GlassEffect.Solid) {
+        rememberGlassInteractionState()
+    } else {
+        null
     }
+    val sampledMotion = motion?.takeIf { glassInteraction != null && OS.isAndroid() }
     val dropdownDrag = if (dropdownSlideSelection && !desktop) {
         remember { MenuDragSelection<DropdownMenuItem>() }
     } else {

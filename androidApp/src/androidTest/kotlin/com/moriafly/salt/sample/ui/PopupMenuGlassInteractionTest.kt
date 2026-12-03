@@ -61,11 +61,11 @@ import com.moriafly.salt.ui.SaltConfigs
 import com.moriafly.salt.ui.SaltTheme
 import com.moriafly.salt.ui.Text
 import com.moriafly.salt.ui.UnstableSaltUiApi
+import com.moriafly.salt.ui.material.GlassEffect
 import com.moriafly.salt.ui.popup.PopupMenu
 import com.moriafly.salt.ui.popup.PopupMenuBackdrop
 import com.moriafly.salt.ui.popup.PopupMenuDefaults
 import com.moriafly.salt.ui.popup.PopupMenuItem
-import com.moriafly.salt.ui.popup.PopupMenuMaterial
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -202,13 +202,13 @@ class PopupMenuGlassInteractionTest {
 
     @Test
     fun draggingMovesGlassOverItsLiveBackdrop() =
-        verifyDraggingOverLiveBackdrop(PopupMenuMaterial.Glass)
+        verifyDraggingOverLiveBackdrop(GlassEffect.Regular())
 
     @Test
     fun draggingMovesBlurOverItsLiveBackdrop() =
-        verifyDraggingOverLiveBackdrop(PopupMenuMaterial.Blur)
+        verifyDraggingOverLiveBackdrop(GlassEffect.Blur)
 
-    private fun verifyDraggingOverLiveBackdrop(material: PopupMenuMaterial) {
+    private fun verifyDraggingOverLiveBackdrop(glassEffect: GlassEffect) {
         assumeTrue(Build.VERSION.SDK_INT >= 33)
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val automation = instrumentation.uiAutomation
@@ -216,7 +216,7 @@ class PopupMenuGlassInteractionTest {
         val density = instrumentation.targetContext.resources.displayMetrics.density
 
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.onActivity { it.setContent { BackdropMenu(material) } }
+            scenario.onActivity { it.setContent { BackdropMenu(glassEffect) } }
             val opener = device.wait(Until.findObject(By.text("Open glass menu")), 5_000)
                 ?: throw AssertionError("Menu opener did not appear")
             opener.click()
@@ -367,7 +367,7 @@ class PopupMenuGlassInteractionTest {
     }
 
     @Composable
-    private fun BackdropMenu(material: PopupMenuMaterial) {
+    private fun BackdropMenu(glassEffect: GlassEffect) {
         SaltTheme(configs = SaltConfigs.default(isDarkTheme = true)) {
             PopupMenuBackdrop(modifier = Modifier.fillMaxSize()) {
                 var expanded by remember { mutableStateOf(false) }
@@ -387,7 +387,7 @@ class PopupMenuGlassInteractionTest {
                         expanded = expanded,
                         onDismissRequest = { expanded = false },
                         style = PopupMenuDefaults.style(
-                            material = material,
+                            glassEffect = glassEffect,
                             tintColor = Color.Transparent,
                             backdropColor = Color.Transparent
                         ),

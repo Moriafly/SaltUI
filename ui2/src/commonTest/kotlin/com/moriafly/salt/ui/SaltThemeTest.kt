@@ -31,8 +31,8 @@ class SaltThemeTest {
     fun defaultGlassEffectIsInheritedWhenMaterialIsSpecified() = runComposeUiTest {
         val material = SaltMaterial.default()
         val effect = GlassEffect.Transparent
-        var observedMaterial: SaltMaterial? = null
-        var observedEffect: GlassEffect? = null
+        lateinit var observedMaterial: SaltMaterial
+        lateinit var observedEffect: GlassEffect
 
         setContent {
             SaltTheme(glassEffect = effect) {

@@ -123,7 +123,7 @@ class SaltColors(
     )
 
     companion object {
-        private val LightBackground = when (OS.current) {
+        internal val LightBackground = when (OS.current) {
             is OS.IOS -> Color(0xFFF2F2F7)
             else -> Color(0xFFF3F3F3)
         }
@@ -133,7 +133,7 @@ class SaltColors(
             else -> Color(0x80FFFFFF)
         }
 
-        private val DarkBackground = when (OS.current) {
+        internal val DarkBackground = when (OS.current) {
             is OS.Android, is OS.IOS -> Color(0xFF000000)
             else -> Color(0xFF202020)
         }

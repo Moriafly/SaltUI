@@ -32,6 +32,12 @@ import com.moriafly.salt.ui.UnstableSaltUiApi
 
 /**
  * An anchored popup for custom menu content.
+ *
+ * [backgroundColor] defaults to the container color for [SaltTheme.glassEffect].
+ * In `Transparent` mode, it fills the menu only when there is no active backdrop provider.
+ * To color a sampled `Transparent` menu, use the overload that takes a [PopupMenuStyle]
+ * and set [PopupMenuStyle.tintColor] or [PopupMenuStyle.backdropColor].
+ *
  * For keyboard-navigable actions and submenus, use [PopupActionMenu].
  */
 @UnstableSaltUiApi
@@ -42,7 +48,7 @@ fun PopupMenu(
     modifier: Modifier = Modifier,
     offset: DpOffset = DpOffset(16.dp, 0.dp),
     properties: PopupProperties = PopupProperties(focusable = true),
-    backgroundColor: Color = SaltTheme.colors.popup,
+    backgroundColor: Color = PopupMenuDefaults.defaultContainerColor(SaltTheme.glassEffect),
     content: @Composable ColumnScope.() -> Unit
 ) {
     PopupMenu(
