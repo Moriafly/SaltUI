@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
 import com.moriafly.salt.ui.Card
+import com.moriafly.salt.ui.SaltColors
 import com.moriafly.salt.ui.SaltConfigs
 import com.moriafly.salt.ui.SaltTheme
 import com.moriafly.salt.ui.UnstableSaltUiApi
@@ -65,6 +66,48 @@ import androidx.compose.ui.graphics.Canvas as ImageCanvas
 
 @OptIn(ExperimentalComposeUiApi::class, UnstableSaltUiApi::class)
 class GlassRenderingTest {
+    @Test
+    fun solidGlassCutsOutTheSourceAndMatchesTheRegularPageTone() {
+        val sourceColor = Color.Magenta
+        for (isDarkTheme in listOf(false, true)) {
+            val page = if (isDarkTheme) SaltColors.DarkBackground else SaltColors.LightBackground
+            val regular = renderGlass(isDarkTheme) {}[150, 90].compositeOver(page)
+            val solid = ImageComposeScene(
+                width = SCENE_WIDTH,
+                height = SCENE_HEIGHT,
+                coroutineContext = Dispatchers.Unconfined
+            ) {
+                SaltTheme(configs = SaltConfigs.default(isDarkTheme = isDarkTheme)) {
+                    val source = rememberGlassSource()
+                    Box(Modifier.fillMaxSize()) {
+                        Box(
+                            Modifier
+                                .align(Alignment.Center)
+                                .size(240.dp, 100.dp)
+                                .glass(
+                                    source = source,
+                                    effect = GlassEffect.Solid()
+                                )
+                        )
+                        Box(
+                            Modifier
+                                .matchParentSize()
+                                .glassSource(source)
+                                .background(sourceColor)
+                        )
+                    }
+                }
+            }.renderPixels()
+
+            val center = solid[150, 90]
+            assertEquals(sourceColor, solid[150, 20])
+            assertEquals(1f, center.alpha)
+            assertEquals(regular.red, center.red, absoluteTolerance = 4f / 255f)
+            assertEquals(regular.green, center.green, absoluteTolerance = 4f / 255f)
+            assertEquals(regular.blue, center.blue, absoluteTolerance = 4f / 255f)
+        }
+    }
+
     @Test
     fun regularGlassPreservesComposeCoverage() {
         for (isDarkTheme in listOf(false, true)) {
@@ -130,6 +173,28 @@ class GlassRenderingTest {
                     assertEquals(midpoint, pixels[x, edgeY].red, absoluteTolerance = 0.02f)
                 }
             }
+        }
+    }
+
+    @Test
+    fun solidAndBlurKeepTheRimOnTheTopAndBottomEdges() {
+        for (effect in listOf(GlassEffect.Solid(), GlassEffect.Blur)) {
+            val pixels = renderGlass(
+                isDarkTheme = true,
+                surfaceSize = DpSize(192.dp, 52.dp),
+                effect = effect
+            ) {
+                Box(Modifier.fillMaxSize().background(Color(0xFF1C212D)))
+            }
+
+            val body = pixels[150, 90].red
+            for ((edgeY, insideY) in listOf(64 to 67, 115 to 112)) {
+                val lift = pixels[150, edgeY].red - body
+                assertTrue(lift in 0.05f..0.16f, "Expected a thin rim at y=$edgeY for $effect")
+                assertEquals(body, pixels[150, insideY].red, absoluteTolerance = 0.02f)
+            }
+            assertTrue(pixels[54, 90].red <= body + 0.02f, "Expected the side to stay clear")
+            assertTrue(pixels[245, 90].red <= body + 0.02f, "Expected the side to stay clear")
         }
     }
 
@@ -398,6 +463,7 @@ class GlassRenderingTest {
         surfaceSize: DpSize = DpSize(240.dp, 100.dp),
         sceneSize: IntSize = IntSize(SCENE_WIDTH, SCENE_HEIGHT),
         density: Density = Density(1f),
+        effect: GlassEffect = GlassEffect.Regular(),
         backdrop: @Composable () -> Unit
     ): PixelMap =
         ImageComposeScene(
@@ -406,7 +472,10 @@ class GlassRenderingTest {
             density = density,
             coroutineContext = Dispatchers.Unconfined
         ) {
-            SaltTheme(configs = SaltConfigs.default(isDarkTheme = isDarkTheme)) {
+            SaltTheme(
+                configs = SaltConfigs.default(isDarkTheme = isDarkTheme),
+                glassEffect = effect
+            ) {
                 val source = rememberGlassSource()
                 Box(modifier = Modifier.fillMaxSize()) {
                     Box(

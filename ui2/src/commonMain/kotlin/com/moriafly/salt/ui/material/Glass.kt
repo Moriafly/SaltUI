@@ -95,11 +95,13 @@ import kotlin.math.floor
 @Immutable
 sealed interface GlassEffect {
     /**
-     * Draws the color for the current theme, including its alpha, without processing the source.
+     * Draws the color for the current theme with its supplied alpha.
+     * The default opaque colors match Regular over the default theme backgrounds.
+     * An opaque fill cuts out its footprint from the selected source.
      */
     data class Solid(
-        val lightColor: Color = Color(0x99FFFFFF),
-        val darkColor: Color = Color(0x99181818)
+        val lightColor: Color = GlassStyles.SolidLightColor,
+        val darkColor: Color = GlassStyles.SolidDarkColor
     ) : GlassEffect
 
     /**
@@ -721,8 +723,9 @@ fun Modifier.glassSource(source: GlassSource): Modifier = glassSource(
  * [SaltTheme.configs]. [interactionState] can be shared with other content to follow the surface.
  * Add click handling separately.
  *
- * Source content in the same Compose hierarchy is clipped beneath glass surfaces while remaining
- * available as input to the effect. Solid surfaces do not capture or clip source content.
+ * Effects that sample source content clip it beneath the surface in the same Compose hierarchy
+ * while retaining it as input. An opaque [GlassEffect.Solid] fill clips the selected source
+ * without sampling it. A translucent Solid fill draws over the source.
  * Sources should be drawn before their glass surfaces.
  * On Android below 13, transparent glass leaves the original source visible during fallback.
  * The cutout fades with graphics layer opacity driven by Compose state.
@@ -832,13 +835,25 @@ private fun Modifier.glassMaterial(
             )
         }
         when (effect) {
-            is GlassEffect.Solid -> background(
-                color = if (isDarkTheme) effect.darkColor else effect.lightColor,
-                shape = shape
-            )
+            is GlassEffect.Solid -> {
+                val color = if (isDarkTheme) effect.darkColor else effect.lightColor
+                this
+                    .thenIf(color.alpha == 1f) {
+                        then(selection.trackAncestors())
+                            .then(selection.cutout(shape))
+                    }
+                    .background(
+                        color = color,
+                        shape = shape
+                    )
+                    .glassRimHighlight(
+                        shape = shape,
+                        isDarkTheme = isDarkTheme
+                    )
+            }
             GlassEffect.Blur -> {
                 val os = OS.current
-                if (os is OS.Android && os.versionSdk < OS.Android.ANDROID_12) {
+                val surface = if (os is OS.Android && os.versionSdk < OS.Android.ANDROID_12) {
                     background(
                         color = SaltTheme.colors.subBackground,
                         shape = shape
@@ -860,6 +875,10 @@ private fun Modifier.glassMaterial(
                         // Cover both sampled and uncovered pixels with the same tint.
                         .background(backdropColor)
                 }
+                surface.glassRimHighlight(
+                    shape = shape,
+                    isDarkTheme = isDarkTheme
+                )
             }
             is GlassEffect.Regular -> {
                 val backgroundColor = if (isDarkTheme) effect.darkColor else effect.lightColor

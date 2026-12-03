@@ -17,9 +17,14 @@
 
 package com.moriafly.salt.ui.material
 
+import androidx.compose.foundation.border
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.unit.dp
+import com.moriafly.salt.ui.SaltColors
 import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.glass.GlassDefaults
 import dev.chrisbanes.haze.glass.GlassStyle
@@ -38,6 +43,8 @@ internal object GlassStyles {
         tint = RegularDarkTint,
         isDarkTheme = true
     )
+    val SolidLightColor = RegularLightBackdrop.compositeOver(SaltColors.LightBackground)
+    val SolidDarkColor = RegularDarkBackdrop.compositeOver(SaltColors.DarkBackground)
 
     /**
      * Shared base for Regular Glass, Transparent Glass, and glass popup menus.
@@ -113,4 +120,22 @@ internal object GlassStyles {
     ): Color = tint.compositeOver(Color.White.copy(alpha = regularWhitePoint(isDarkTheme)))
 
     private fun regularWhitePoint(isDarkTheme: Boolean): Float = if (isDarkTheme) 0.05f else 0.20f
+}
+
+internal fun Modifier.glassRimHighlight(
+    shape: Shape,
+    isDarkTheme: Boolean
+): Modifier {
+    val highlight = Color.White.copy(alpha = if (isDarkTheme) 0.12f else 0.35f)
+    val fade = highlight.copy(alpha = 0f)
+    return border(
+        width = 1.dp,
+        brush = Brush.verticalGradient(
+            0f to highlight,
+            0.25f to fade,
+            0.75f to fade,
+            1f to highlight
+        ),
+        shape = shape
+    )
 }
