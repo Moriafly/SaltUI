@@ -59,6 +59,7 @@ import com.moriafly.salt.ui.SaltConfigs
 import com.moriafly.salt.ui.SaltTheme
 import com.moriafly.salt.ui.Text
 import com.moriafly.salt.ui.UnstableSaltUiApi
+import com.moriafly.salt.ui.material.GlassEffect
 import com.moriafly.salt.ui.ripple
 import com.moriafly.salt.ui.thenIf
 import java.awt.Robot
@@ -158,7 +159,7 @@ class PopupActionMenuWindowTest {
                                     verifyPointerAnchor -> PopupMenuDefaults.style()
 
                                     else -> PopupMenuDefaults.style(
-                                        material = PopupMenuMaterial.Solid,
+                                        glassEffect = GlassEffect.Solid(),
                                         containerColor = Color.White
                                     )
                                 },

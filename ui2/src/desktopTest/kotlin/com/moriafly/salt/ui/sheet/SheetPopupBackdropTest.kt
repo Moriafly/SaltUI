@@ -34,10 +34,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
 import com.moriafly.salt.ui.SaltTheme
 import com.moriafly.salt.ui.UnstableSaltUiApi
+import com.moriafly.salt.ui.material.GlassEffect
 import com.moriafly.salt.ui.popup.PopupMenu
 import com.moriafly.salt.ui.popup.PopupMenuBackdrop
 import com.moriafly.salt.ui.popup.PopupMenuDefaults
-import com.moriafly.salt.ui.popup.PopupMenuMaterial
 import com.moriafly.salt.ui.popup.createMenuPositionProvider
 import kotlinx.coroutines.Dispatchers
 import org.jetbrains.skia.Bitmap
@@ -54,28 +54,28 @@ class SheetPopupBackdropTest {
         verifySheetBackdrop(ownerBackdropEnabled = false)
 
     private fun verifySheetBackdrop(ownerBackdropEnabled: Boolean) {
-        for (material in listOf(PopupMenuMaterial.Glass, PopupMenuMaterial.Blur)) {
+        for (glassEffect in listOf(GlassEffect.Regular(), GlassEffect.Blur)) {
             val onDarkSheet = renderMenu(
-                material = material,
+                glassEffect = glassEffect,
                 sheetColor = Color.Black,
                 ownerBackdropEnabled = ownerBackdropEnabled
             )
             val onLightSheet = renderMenu(
-                material = material,
+                glassEffect = glassEffect,
                 sheetColor = Color.White,
                 ownerBackdropEnabled = ownerBackdropEnabled
             )
 
-            assertTrue(onDarkSheet.red > 0.02f, "$material must draw above the Sheet content")
+            assertTrue(onDarkSheet.red > 0.02f, "$glassEffect must draw above the Sheet content")
             assertTrue(
                 onLightSheet.red > onDarkSheet.red + 0.05f,
-                "$material must reflect the Sheet color: $onDarkSheet -> $onLightSheet"
+                "$glassEffect must reflect the Sheet color: $onDarkSheet -> $onLightSheet"
             )
         }
     }
 
     private fun renderMenu(
-        material: PopupMenuMaterial,
+        glassEffect: GlassEffect,
         sheetColor: Color,
         ownerBackdropEnabled: Boolean
     ): Color = ImageComposeScene(
@@ -106,7 +106,7 @@ class SheetPopupBackdropTest {
                             popupPositionProvider = createMenuPositionProvider { _, _, _, _ ->
                                 IntOffset(80, 130)
                             },
-                            style = PopupMenuDefaults.style(material = material)
+                            style = PopupMenuDefaults.style(glassEffect = glassEffect)
                         ) {
                             Box(Modifier.size(120.dp, 56.dp))
                         }

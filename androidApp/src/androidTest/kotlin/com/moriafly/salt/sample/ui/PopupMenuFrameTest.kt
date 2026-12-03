@@ -51,11 +51,11 @@ import com.moriafly.salt.ui.SaltConfigs
 import com.moriafly.salt.ui.SaltTheme
 import com.moriafly.salt.ui.Text
 import com.moriafly.salt.ui.UnstableSaltUiApi
+import com.moriafly.salt.ui.material.GlassEffect
 import com.moriafly.salt.ui.popup.PopupMenu
 import com.moriafly.salt.ui.popup.PopupMenuBackdrop
 import com.moriafly.salt.ui.popup.PopupMenuDefaults
 import com.moriafly.salt.ui.popup.PopupMenuItem
-import com.moriafly.salt.ui.popup.PopupMenuMaterial
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -71,16 +71,22 @@ import java.util.UUID
 @RunWith(AndroidJUnit4::class)
 class PopupMenuFrameTest {
     @Test
-    fun repeatedOpeningKeepsGlassMenusSelectable() = recordOpeningFrames(PopupMenuMaterial.Glass)
+    fun repeatedOpeningKeepsGlassMenusSelectable() = recordOpeningFrames(GlassEffect.Regular())
 
     @Test
-    fun repeatedOpeningKeepsBlurMenusSelectable() = recordOpeningFrames(PopupMenuMaterial.Blur)
+    fun repeatedOpeningKeepsBlurMenusSelectable() = recordOpeningFrames(GlassEffect.Blur)
 
     @Test
     fun repeatedOpeningKeepsLongGlassDropdownsSelectable() =
-        recordOpeningFrames(PopupMenuMaterial.Glass, longDropdown = true)
+        recordOpeningFrames(
+            glassEffect = GlassEffect.Regular(),
+            longDropdown = true
+        )
 
-    private fun recordOpeningFrames(material: PopupMenuMaterial, longDropdown: Boolean = false) {
+    private fun recordOpeningFrames(
+        glassEffect: GlassEffect,
+        longDropdown: Boolean = false
+    ) {
         assumeTrue(Build.VERSION.SDK_INT >= 33)
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val device = UiDevice.getInstance(instrumentation)
@@ -90,7 +96,8 @@ class PopupMenuFrameTest {
         val iterations = arguments.getString("frameIterations")
             ?.toInt()
             ?.coerceAtLeast(4) ?: 15
-        val fixture = if (longDropdown) "${material.name}-Dropdown" else material.name
+        val effectName = checkNotNull(glassEffect::class.simpleName)
+        val fixture = if (longDropdown) "$effectName-Dropdown" else effectName
         val directory = requireNotNull(context.getExternalFilesDir(null))
             .resolve("popup-frames/$label/$fixture-${UUID.randomUUID()}")
         check(directory.mkdirs()) { "Could not create popup frame output directory: $directory" }
@@ -111,7 +118,7 @@ class PopupMenuFrameTest {
                     it.setContent {
                         key(dark) {
                             FrameMenu(
-                                material = material,
+                                glassEffect = glassEffect,
                                 dark = dark,
                                 name = name,
                                 longDropdown = longDropdown
@@ -189,7 +196,7 @@ class PopupMenuFrameTest {
 
     @Composable
     private fun FrameMenu(
-        material: PopupMenuMaterial,
+        glassEffect: GlassEffect,
         dark: Boolean,
         name: String,
         longDropdown: Boolean
@@ -220,7 +227,7 @@ class PopupMenuFrameTest {
                         .padding(top = 64.dp)
                 )
                 Box(Modifier.align(Alignment.Center)) {
-                    val style = PopupMenuDefaults.style(material = material)
+                    val style = PopupMenuDefaults.style(glassEffect = glassEffect)
                     if (longDropdown) {
                         var format by remember { mutableIntStateOf(0) }
                         ItemDropdown(

@@ -52,6 +52,7 @@ import com.moriafly.salt.ui.SaltConfigs
 import com.moriafly.salt.ui.SaltTheme
 import com.moriafly.salt.ui.Text
 import com.moriafly.salt.ui.UnstableSaltUiApi
+import com.moriafly.salt.ui.material.GlassEffect
 import kotlinx.coroutines.Dispatchers
 import org.jetbrains.skia.Bitmap
 import kotlin.math.abs
@@ -63,16 +64,92 @@ import androidx.compose.ui.graphics.Canvas as ImageCanvas
 @OptIn(ExperimentalComposeUiApi::class, UnstableSaltUiApi::class)
 class PopupMenuBackdropRenderingTest {
     @Test
-    fun glassMenuRespectsComposeCoverage() = verifyComposeCoverage(PopupMenuMaterial.Glass)
+    fun glassMenuRespectsComposeCoverage() = verifyComposeCoverage(GlassEffect.Regular())
 
     @Test
-    fun blurMenuRespectsComposeCoverage() = verifyComposeCoverage(PopupMenuMaterial.Blur)
+    fun blurMenuRespectsComposeCoverage() = verifyComposeCoverage(GlassEffect.Blur)
 
     @Test
-    fun glassMenuReplacesSharpBackdropDetails() = verifyBackdropReplacement(PopupMenuMaterial.Glass)
+    fun glassMenuReplacesSharpBackdropDetails() = verifyBackdropReplacement(GlassEffect.Regular())
 
     @Test
-    fun blurMenuReplacesSharpBackdropDetails() = verifyBackdropReplacement(PopupMenuMaterial.Blur)
+    fun blurMenuReplacesSharpBackdropDetails() = verifyBackdropReplacement(GlassEffect.Blur)
+
+    @Test
+    fun defaultMenuUsesThemeGlassEffect() {
+        val solid = GlassEffect.Solid(
+            lightColor = Color(0xFFCEF3DF),
+            darkColor = Color(0xFF23485D)
+        )
+        for (dark in listOf(false, true)) {
+            val regular = renderMenu(dark = dark) {}[180, 132]
+            val transparent = renderMenu(
+                dark = dark,
+                glassEffect = GlassEffect.Transparent,
+                backdrop = {}
+            )[180, 132]
+            val solidPixel = renderMenu(dark = dark, glassEffect = solid) {}[180, 132]
+
+            assertTrue(regular.alpha > 0.05f, "Expected the Regular fill in the menu center")
+            assertEquals(0f, transparent.alpha, absoluteTolerance = 0.01f)
+            assertEquals(if (dark) solid.darkColor else solid.lightColor, solidPixel)
+        }
+    }
+
+    @Test
+    fun transparentMenuKeepsItsRimWithoutABackdropSource() {
+        val background = Color(0xFF1C212D)
+        val style = translucentStyle(GlassEffect.Transparent).copy(
+            containerColor = Color.Transparent,
+            backdropColor = Color.Transparent
+        )
+        val pixels = renderMenu(
+            style = style,
+            dark = true,
+            backgroundColor = background,
+            backdropEnabled = false,
+            backdrop = {}
+        )
+
+        val minimumHighlight = background.red + 0.05f
+        assertEquals(background, pixels[180, 132])
+        assertTrue((0 until 132).any { pixels[180, it].red > minimumHighlight })
+        assertTrue((133 until SCENE_HEIGHT).any { pixels[180, it].red > minimumHighlight })
+    }
+
+    @Test
+    fun simplePopupMenuUsesTheThemeSolidColor() {
+        val menuColor = Color(0xFF256C53)
+        val pixels = ImageComposeScene(
+            width = SCENE_WIDTH,
+            height = SCENE_HEIGHT,
+            coroutineContext = Dispatchers.Unconfined
+        ) {
+            SaltTheme(
+                configs = SaltConfigs.default(isDarkTheme = false),
+                glassEffect = GlassEffect.Solid(lightColor = menuColor)
+            ) {
+                Box(Modifier.size(1.dp)) {
+                    PopupMenu(
+                        expanded = true,
+                        onDismissRequest = {}
+                    ) {
+                        Box(Modifier.size(120.dp, 64.dp))
+                    }
+                }
+            }
+        }.use { scene ->
+            repeat(4) { frame -> scene.render((frame + 1) * 16_666_667L).close() }
+            scene.renderPixels(100_000_000L)
+        }
+
+        assertTrue(
+            (0 until SCENE_WIDTH).any { x ->
+                (0 until SCENE_HEIGHT).any { y -> pixels[x, y] == menuColor }
+            },
+            "Expected the menu to draw the Solid color from the theme"
+        )
+    }
 
     @Test
     fun glassActionMenuKeepsTheBackdropUntilItDraws() {
@@ -170,22 +247,22 @@ class PopupMenuBackdropRenderingTest {
             Canvas(Modifier.fillMaxSize()) { drawRect(Color.Blue) }
         }
 
-        for (material in listOf(PopupMenuMaterial.Glass, PopupMenuMaterial.Blur)) {
-            val untintedStyle = translucentStyle(material)
+        for (glassEffect in listOf(GlassEffect.Regular(), GlassEffect.Blur)) {
+            val untintedStyle = translucentStyle(glassEffect)
             val untinted = renderMenu(style = untintedStyle, backdrop = backdrop)
             val unspecified = renderMenu(
                 style = untintedStyle.copy(tintColor = Color.Unspecified),
                 backdrop = backdrop
             )
 
-            assertEquals(untinted[180, 132], unspecified[180, 132], material.name)
+            assertEquals(untinted[180, 132], unspecified[180, 132], glassEffect.toString())
         }
     }
 
     @Test
     fun glassLeavesAnUncapturedBackgroundVisible() {
         val pixels = renderMenu(
-            style = translucentStyle(PopupMenuMaterial.Glass),
+            style = translucentStyle(GlassEffect.Regular()),
             backgroundColor = Color.Green
         ) {
             Canvas(Modifier.fillMaxSize()) {
@@ -202,7 +279,7 @@ class PopupMenuBackdropRenderingTest {
 
     @Test
     fun glassBlursAnOpaqueCircleWithTransparentSurroundings() {
-        val pixels = renderMenu(style = translucentStyle(PopupMenuMaterial.Glass)) {
+        val pixels = renderMenu(style = translucentStyle(GlassEffect.Regular())) {
             Canvas(Modifier.fillMaxSize()) {
                 drawCircle(
                     color = Color.Blue,
@@ -226,7 +303,7 @@ class PopupMenuBackdropRenderingTest {
         val colors = SaltColors.defaultDark()
         val previousTint = colors.popup.copy(alpha = 0.78f)
         val previousStyle = PopupMenuStyle(
-            material = PopupMenuMaterial.Glass,
+            glassEffect = GlassEffect.Regular(),
             containerColor = colors.popup,
             tintColor = previousTint,
             borderColor = Color.White.copy(alpha = 0.16f),
@@ -472,8 +549,8 @@ class PopupMenuBackdropRenderingTest {
         }
     }
 
-    private fun verifyComposeCoverage(material: PopupMenuMaterial) {
-        val pixels = renderMenu(style = translucentStyle(material)) {
+    private fun verifyComposeCoverage(glassEffect: GlassEffect) {
+        val pixels = renderMenu(style = translucentStyle(glassEffect)) {
             Canvas(Modifier.fillMaxSize()) {
                 val halfWidth = size.width / 2f
                 val half = Size(halfWidth, size.height)
@@ -505,8 +582,8 @@ class PopupMenuBackdropRenderingTest {
         )
     }
 
-    private fun verifyBackdropReplacement(material: PopupMenuMaterial) {
-        val pixels = renderMenu(style = translucentStyle(material)) {
+    private fun verifyBackdropReplacement(glassEffect: GlassEffect) {
+        val pixels = renderMenu(style = translucentStyle(glassEffect)) {
             Canvas(Modifier.fillMaxSize()) {
                 val width = size.width.toInt()
                 for (x in 0 until width) {
@@ -527,13 +604,13 @@ class PopupMenuBackdropRenderingTest {
             assertTrue(outsideContrast > 0.95f, "Expected sharp stripes outside the menu")
             assertTrue(
                 insideContrast < 0.06f,
-                "$material lets sharp stripes through at x=$x: $insideContrast"
+                "$glassEffect lets sharp stripes through at x=$x: $insideContrast"
             )
         }
     }
 
-    private fun translucentStyle(material: PopupMenuMaterial) = PopupMenuStyle(
-        material = material,
+    private fun translucentStyle(glassEffect: GlassEffect) = PopupMenuStyle(
+        glassEffect = glassEffect,
         containerColor = Color.White,
         tintColor = Color.Transparent,
         borderColor = Color.Transparent,
@@ -543,7 +620,9 @@ class PopupMenuBackdropRenderingTest {
     private fun renderMenu(
         style: PopupMenuStyle? = null,
         dark: Boolean = false,
+        glassEffect: GlassEffect = GlassEffect.Regular(),
         backgroundColor: Color = Color.Transparent,
+        backdropEnabled: Boolean = true,
         content: @Composable () -> Unit = { Box(Modifier.size(200.dp, 64.dp)) },
         backdrop: @Composable () -> Unit
     ): PixelMap =
@@ -552,14 +631,18 @@ class PopupMenuBackdropRenderingTest {
             height = SCENE_HEIGHT,
             coroutineContext = Dispatchers.Unconfined
         ) {
-            SaltTheme(configs = SaltConfigs.default(isDarkTheme = dark)) {
+            SaltTheme(
+                configs = SaltConfigs.default(isDarkTheme = dark),
+                glassEffect = glassEffect
+            ) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(backgroundColor)
                 ) {
                     PopupMenuBackdrop(
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize(),
+                        enabled = backdropEnabled
                     ) {
                         backdrop()
                         PopupMenu(
