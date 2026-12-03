@@ -58,7 +58,6 @@ import com.moriafly.salt.ui.SaltTheme
 import com.moriafly.salt.ui.UnstableSaltUiApi
 import kotlinx.coroutines.Dispatchers
 import org.jetbrains.skia.Bitmap
-import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -262,7 +261,7 @@ class GlassRenderingTest {
     }
 
     @Test
-    fun regularGlassMatchesAnEquivalentComposeImage() {
+    fun regularGlassKeepsSimilarBrightnessWhileBoostingSampledBlue() {
         for (isDarkTheme in listOf(false, true)) {
             val image = backdropImage(isDarkTheme)
             val imagePixels = image.toPixelMap()
@@ -272,15 +271,20 @@ class GlassRenderingTest {
             for (x in listOf(65, 150, 235)) {
                 val overWindow = translucent[x, 90].compositeOver(imagePixels[x, 90])
                 val overImage = captured[x, 90]
-                val difference = maxOf(
-                    abs(overWindow.red - overImage.red),
-                    abs(overWindow.green - overImage.green),
-                    abs(overWindow.blue - overImage.blue)
+                assertEquals(
+                    expected = overWindow.luminance(),
+                    actual = overImage.luminance(),
+                    absoluteTolerance = if (isDarkTheme) 0.015f else 0.04f,
+                    message = "Expected similar brightness at x=$x, dark=$isDarkTheme"
                 )
-                assertTrue(
-                    difference <= 0.04f,
-                    "Expected similar colors at x=$x, dark=$isDarkTheme: $overWindow vs $overImage"
-                )
+                if (isDarkTheme && x == 150) {
+                    val windowBlueDelta = overWindow.blue - overWindow.red
+                    val capturedBlueDelta = overImage.blue - overImage.red
+                    assertTrue(
+                        capturedBlueDelta > windowBlueDelta + 0.025f,
+                        "Expected sampled blue to be more saturated: $overImage vs $overWindow"
+                    )
+                }
             }
         }
     }
