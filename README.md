@@ -24,13 +24,15 @@ It ships the pieces Compose Multiplatform leaves to you: a themed component set,
 
 This README gets you to a running screen; the site is the reference for everything else.
 
-## What's new in 3.1.0-beta02 since 3.0.0
+## What's new in 3.1.0 since 3.0.0
 
 - **Glass material** adds configurable tint and press feedback to buttons, custom surfaces, and the new `FloatingBottomBar`. Glass surfaces can select backdrop layers by key and keep the backdrop visible as they fade.
+- **Glass rendering** uses Haze 2.2.0, refines rim highlights, and fixes Transparent Glass blur on Android 12 and 12L.
 - **Glass drag handling** adds `consumeDrag` to `Modifier.glass`. Floating controls can opt in to tracking drags that start on them even after the pointer leaves their bounds.
-- **Cross-platform popup menus** support action and choice items, submenus, and configurable materials. Menus inside a `Sheet` can sample the sheet content, and dark menus have better text contrast over bright backdrops.
+- **Cross-platform popup menus** support action and choice items and submenus. Menus use the theme's `GlassEffect` by default and can override it through `PopupMenuDefaults.style`. Menus inside a `Sheet` can sample the sheet content, and dark menus have better text contrast over bright backdrops.
 - **Desktop menus** fit the available width and immediately close or switch submenus when the pointer enters another enabled row. The parent row stays highlighted while the pointer is inside its submenu. Glass menus open without flashing the window background, and cascading submenus show the backdrop where they overlap their parent.
 - **Android menus** keep Glass and Blur backdrops aligned as menus open or are dragged.
+- **`BottomSheetScaffold`** can let pointer input reach content behind the sheet surface with `sheetPointerInputEnabled = false`.
 - **Ripple feedback** is now the default indication in `SaltTheme`.
 - **Compose Multiplatform 1.13.0** updates lazy layout prefetching. Lazy lists, grids, and staggered grids accept configurable cache windows, and pagers support `bringIntoViewSpec`.
 - **Trackpad overscroll** works at both scroll boundaries, including on content that fits entirely in the viewport.
@@ -84,16 +86,14 @@ Targets: Android (`minSdk` 24 for Compose modules), JVM desktop (Windows / macOS
 
 ```kotlin
 commonMain.dependencies {
-    implementation("io.github.moriafly:salt-ui:3.0.0")
+    implementation("io.github.moriafly:salt-ui:3.1.0")
 
     // Optional Navigation 3 integration
-    implementation("io.github.moriafly:salt-ui-navigation:3.0.0")
+    implementation("io.github.moriafly:salt-ui-navigation:3.1.0")
 }
 ```
 
 `salt-ui` already exposes `salt-core` and `salt-adaptive-window` through `api`, so do not add them separately unless you want one of them without the component library. Version list: [Maven Central](https://central.sonatype.com/artifact/io.github.moriafly/salt-ui), [releases](https://github.com/Moriafly/SaltUI/releases).
-
-To try the 3.1 preview, use `3.1.0-beta02` for every SaltUI dependency.
 
 Wrap your content in `SaltTheme`:
 
@@ -204,6 +204,7 @@ SaltUI performs operations related to internal ART APIs. Please refer to the fol
 | SaltUI | Compose Multiplatform | Jetpack Compose |
 | --- | --- | --- |
 | Development branch | 1.13.0 | 1.13.0 |
+| 3.1.0 | 1.13.0 | 1.13.0 |
 | 3.1.0-beta02 | 1.13.0 | 1.13.0 |
 | 3.1.0-beta01 | 1.13.0-rc01 | 1.13.0-rc01 |
 | 3.1.0-alpha02 | 1.12.2 | 1.12.2 |
