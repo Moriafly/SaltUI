@@ -50,8 +50,7 @@ internal object GlassStyles {
      * Shared base for Regular Glass, Transparent Glass, and glass popup menus.
      *
      * Disables Haze's default outline, rim highlight, and fallback scrim so each
-     * caller controls its own appearance. [regularSurface] and [transparent] add
-     * SaltUI's themed rim highlight.
+     * surface controls its own appearance.
      */
     fun regular(isDarkTheme: Boolean): GlassStyle = GlassStyle.regular.then {
         optics {
@@ -88,11 +87,6 @@ internal object GlassStyles {
     fun regularSurface(isDarkTheme: Boolean): GlassStyle = regular(isDarkTheme).then {
         contrast(0f)
         whitePoint(regularWhitePoint(isDarkTheme))
-        rimHighlight(
-            intensity = if (isDarkTheme) 0.25f else 0.7f,
-            width = 1.dp,
-            sides = 0f
-        )
     }
 
     fun transparent(isDarkTheme: Boolean): GlassStyle = regular(isDarkTheme).then {
