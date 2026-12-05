@@ -173,9 +173,11 @@ fun ItemDropdown(
             JustifiedRow(
                 startContent = {
                     Column {
-                        Text(
-                            text = text
-                        )
+                        ProvideTextStyle(
+                            value = SaltTheme.textStyles.itemTitle
+                        ) {
+                            Text(text = text)
+                        }
                         sub?.let {
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(

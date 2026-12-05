@@ -233,10 +233,14 @@ fun Item(
         JustifiedRow(
             startContent = {
                 Column {
-                    Text(
-                        text = text,
-                        color = textColor
-                    )
+                    ProvideTextStyle(
+                        value = SaltTheme.textStyles.itemTitle
+                    ) {
+                        Text(
+                            text = text,
+                            color = textColor
+                        )
+                    }
                     sub?.let {
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
@@ -334,9 +338,11 @@ fun ItemSwitcher(
                 .fillMaxWidth()
                 .innerPadding(horizontal = false)
         ) {
-            Text(
-                text = text
-            )
+            ProvideTextStyle(
+                value = SaltTheme.textStyles.itemTitle
+            ) {
+                Text(text = text)
+            }
             sub?.let {
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
@@ -491,9 +497,11 @@ fun ItemCheck(
                 .fillMaxWidth()
                 .innerPadding(horizontal = false)
         ) {
-            Text(
-                text = text
-            )
+            ProvideTextStyle(
+                value = SaltTheme.textStyles.itemTitle
+            ) {
+                Text(text = text)
+            }
             sub?.let {
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
@@ -692,13 +700,17 @@ fun ItemSlider(
                 )
                 Spacer(modifier = Modifier.width(SaltTheme.dimens.subPadding))
             }
-            Text(
-                text = text,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .innerPadding(horizontal = false)
-            )
+            ProvideTextStyle(
+                value = SaltTheme.textStyles.itemTitle
+            ) {
+                Text(
+                    text = text,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .innerPadding(horizontal = false)
+                )
+            }
             Spacer(modifier = Modifier.width(SaltTheme.dimens.subPadding))
             sub?.let {
                 Text(
@@ -765,18 +777,22 @@ fun ItemButton(
             )
             Spacer(modifier = Modifier.width(SaltTheme.dimens.subPadding))
         }
-        Text(
-            text = text,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .innerPadding(horizontal = false),
-            color = if (enabled && primary) {
-                SaltTheme.colors.highlight
-            } else {
-                SaltTheme.colors.subText
-            }
-        )
+        ProvideTextStyle(
+            value = SaltTheme.textStyles.itemTitle
+        ) {
+            Text(
+                text = text,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .innerPadding(horizontal = false),
+                color = if (enabled && primary) {
+                    SaltTheme.colors.highlight
+                } else {
+                    SaltTheme.colors.subText
+                }
+            )
+        }
     }
 }
 

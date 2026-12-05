@@ -25,23 +25,60 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
+/**
+ * Typography for the Salt theme.
+ *
+ * @property main The base text style that [SaltTheme] provides to its content
+ *   through [LocalTextStyle].
+ * @property itemTitle Primary text in a list item, such as a song title, setting name, or
+ *   sidebar entry. Defaults to [main] with [FontWeight.Medium].
+ */
 @Immutable
 class SaltTextStyles(
     val main: TextStyle,
     val sub: TextStyle,
     val paragraph: TextStyle,
-    val largeTitle: TextStyle
+    val largeTitle: TextStyle,
+    val itemTitle: TextStyle
 ) {
+    constructor(
+        main: TextStyle,
+        sub: TextStyle,
+        paragraph: TextStyle,
+        largeTitle: TextStyle
+    ) : this(
+        main = main,
+        sub = sub,
+        paragraph = paragraph,
+        largeTitle = largeTitle,
+        itemTitle = main.copy(fontWeight = FontWeight.Medium)
+    )
+
     fun copy(
         main: TextStyle = this.main,
         sub: TextStyle = this.sub,
         paragraph: TextStyle = this.paragraph,
         largeTitle: TextStyle = this.largeTitle
+    ): SaltTextStyles = copy(
+        main = main,
+        sub = sub,
+        paragraph = paragraph,
+        largeTitle = largeTitle,
+        itemTitle = itemTitle
+    )
+
+    fun copy(
+        main: TextStyle = this.main,
+        sub: TextStyle = this.sub,
+        paragraph: TextStyle = this.paragraph,
+        largeTitle: TextStyle = this.largeTitle,
+        itemTitle: TextStyle
     ): SaltTextStyles = SaltTextStyles(
         main = main,
         sub = sub,
         paragraph = paragraph,
-        largeTitle = largeTitle
+        largeTitle = largeTitle,
+        itemTitle = itemTitle
     )
 }
 
@@ -55,6 +92,20 @@ fun saltTextStyles(
     sub = sub,
     paragraph = paragraph,
     largeTitle = largeTitle
+)
+
+fun saltTextStyles(
+    main: TextStyle = DefaultTextStyle,
+    sub: TextStyle = SubTextStyle,
+    paragraph: TextStyle = ParagraphTextStyle,
+    largeTitle: TextStyle = LargeTitleTextStyle,
+    itemTitle: TextStyle
+): SaltTextStyles = SaltTextStyles(
+    main = main,
+    sub = sub,
+    paragraph = paragraph,
+    largeTitle = largeTitle,
+    itemTitle = itemTitle
 )
 
 internal expect val DefaultTextStyle: TextStyle
