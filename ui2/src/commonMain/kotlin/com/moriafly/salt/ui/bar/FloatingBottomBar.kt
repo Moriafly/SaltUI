@@ -37,12 +37,13 @@ import com.moriafly.salt.ui.ProvideContentColorTextStyle
 import com.moriafly.salt.ui.SaltTheme
 import com.moriafly.salt.ui.UnstableSaltUiApi
 import com.moriafly.salt.ui.material.GlassEffect
+import com.moriafly.salt.ui.material.GlassShadow
 import com.moriafly.salt.ui.material.GlassSource
 import com.moriafly.salt.ui.material.LocalGlassEffect
 import com.moriafly.salt.ui.material.glass
 
 /**
- * A floating navigation bar with a glass background.
+ * A floating navigation bar with a glass background and a [GlassShadow.Medium] drop shadow.
  *
  * Share [glassSource] with the content behind the bar through
  * [Modifier.glassSource][com.moriafly.salt.ui.material.glassSource].
@@ -61,7 +62,8 @@ fun FloatingBottomBar(
             .height(56.dp)
             .glass(
                 source = glassSource,
-                effect = glassEffect
+                effect = glassEffect,
+                shadow = GlassShadow.Medium
             )
             .selectableGroup(),
         horizontalArrangement = Arrangement.Center

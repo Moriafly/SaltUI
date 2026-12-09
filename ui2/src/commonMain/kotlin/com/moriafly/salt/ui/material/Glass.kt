@@ -740,6 +740,7 @@ fun Modifier.glassSource(source: GlassSource): Modifier = glassSource(
  * layers that contain this surface. An empty set selects no layers. Null uses automatic selection.
  * @param consumeDrag Whether to claim a drag that starts on this surface once the pointer moves
  * past gesture slop. The glass keeps tracking that pointer until release or cancellation.
+ * @param shadow Drop shadow preset drawn outside the glass shape. Defaults to [GlassShadow.Medium].
  */
 @UnstableSaltUiApi
 @Composable
@@ -749,13 +750,14 @@ fun Modifier.glass(
     effect: GlassEffect = SaltTheme.glassEffect,
     interactionState: GlassInteractionState = rememberGlassInteractionState(),
     sourceKeys: Set<Any>? = null,
-    consumeDrag: Boolean = false
+    consumeDrag: Boolean = false,
+    shadow: GlassShadow = GlassShadow.Medium
 ): Modifier = this
     .glassPointerInput(
         interaction = interactionState,
         consumeDrag = consumeDrag
     )
-    // Move the material and its automatically tracked source cutout together.
+    // Move the material, shadow, and automatically tracked source cutout together.
     .graphicsLayer {
         scaleX = interactionState.scale
         scaleY = interactionState.scale
@@ -763,6 +765,7 @@ fun Modifier.glass(
         translationX = interactionState.translation.x
         translationY = interactionState.translation.y
     }
+    .glassShadow(shape = shape, shadow = shadow)
     // The glass cutout, when needed, observes the material's transform here.
     .glassMaterial(
         source = source,
@@ -782,6 +785,26 @@ fun Modifier.glass(
     }
     // Reapply the transform to content drawing without changing its hit region.
     .drawGlassInteraction(interactionState)
+
+@Deprecated("Binary compatibility before glass shadows", level = DeprecationLevel.HIDDEN)
+@UnstableSaltUiApi
+@Composable
+fun Modifier.glass(
+    source: GlassSource,
+    shape: RoundedCornerShape = CircleShape,
+    effect: GlassEffect = SaltTheme.glassEffect,
+    interactionState: GlassInteractionState = rememberGlassInteractionState(),
+    sourceKeys: Set<Any>? = null,
+    consumeDrag: Boolean = false
+): Modifier = glass(
+    source = source,
+    shape = shape,
+    effect = effect,
+    interactionState = interactionState,
+    sourceKeys = sourceKeys,
+    consumeDrag = consumeDrag,
+    shadow = GlassShadow.Medium
+)
 
 @Deprecated("Binary compatibility with the keyed overload", level = DeprecationLevel.HIDDEN)
 @UnstableSaltUiApi

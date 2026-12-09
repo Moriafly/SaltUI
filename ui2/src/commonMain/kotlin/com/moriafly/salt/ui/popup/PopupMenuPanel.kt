@@ -64,7 +64,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -87,10 +86,12 @@ import com.moriafly.salt.ui.UnstableSaltUiApi
 import com.moriafly.salt.ui.internal.SmoothRoundedRectangleShape
 import com.moriafly.salt.ui.material.GlassEffect
 import com.moriafly.salt.ui.material.GlassInteractionState
+import com.moriafly.salt.ui.material.GlassShadow
 import com.moriafly.salt.ui.material.GlassSource
 import com.moriafly.salt.ui.material.drawGlassInteraction
 import com.moriafly.salt.ui.material.glassInteractionLight
 import com.moriafly.salt.ui.material.glassPointerInput
+import com.moriafly.salt.ui.material.glassShadow
 import com.moriafly.salt.ui.material.interactionTranslation
 import com.moriafly.salt.ui.material.rememberGlassInteractionState
 import com.moriafly.salt.ui.rememberScrollState
@@ -396,7 +397,6 @@ private fun MenuSurface(
         } else {
             Modifier.menuSurfaceFrame(
                 desktop = desktop,
-                dark = dark,
                 shape = shape,
                 motion = motion,
                 glassInteraction = glassInteraction
@@ -420,11 +420,9 @@ private fun MenuSurface(
                     Modifier
                         .matchParentSize()
                         .then(foregroundMotion)
-                        .menuShadow(
+                        .glassShadow(
                             shape = shape,
-                            dark = dark,
-                            desktop = false,
-                            shadowContext = LocalGraphicsContext.current.shadowContext
+                            shadow = GlassShadow.High
                         )
                 )
             }
@@ -650,7 +648,6 @@ private fun Modifier.menuSurfaceInput(
 @Composable
 private fun Modifier.menuSurfaceFrame(
     desktop: Boolean,
-    dark: Boolean,
     shape: Shape,
     motion: MenuPanelMotion?,
     glassInteraction: GlassInteractionState?
@@ -660,11 +657,9 @@ private fun Modifier.menuSurfaceFrame(
         drawGlassInteraction(requireNotNull(glassInteraction), maxTranslation = MenuDragLimit)
     }
     .thenIf(desktop || OS.isAndroid()) {
-        menuShadow(
+        glassShadow(
             shape = shape,
-            dark = dark,
-            desktop = desktop,
-            shadowContext = LocalGraphicsContext.current.shadowContext
+            shadow = GlassShadow.High
         )
     }
     .clip(shape)

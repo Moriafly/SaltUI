@@ -24,22 +24,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.colorspace.ColorSpaces
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.shadow.Shadow
-import androidx.compose.ui.graphics.shadow.ShadowContext
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.moriafly.salt.ui.UnstableSaltUiApi
 import com.moriafly.salt.ui.internal.SmoothRoundedRectangleShape
@@ -74,35 +66,6 @@ internal fun menuGlassFeedbackColor(maxLuminance: Float): Color {
         .red
     // Keep the explicit row highlight below the backdrop luminance limit.
     return Color(red = gray * 0.76f, green = gray * 0.84f, blue = gray * 0.93f)
-}
-
-internal fun Modifier.menuShadow(
-    shape: Shape,
-    dark: Boolean,
-    desktop: Boolean,
-    shadowContext: ShadowContext
-): Modifier = drawWithCache {
-    val silhouette = Path().apply {
-        addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache))
-    }
-    val opacity = if (desktop) {
-        if (dark) 0.24f else 0.075f
-    } else {
-        if (dark) 0.20f else 0.045f
-    }
-    val shadow = shadowContext.createDropShadowPainter(
-        shape = shape,
-        shadow = Shadow(
-            radius = if (desktop) 9.dp else 7.dp,
-            color = Color.Black.copy(alpha = opacity),
-            offset = DpOffset(0.dp, if (desktop) 2.dp else 1.dp)
-        )
-    )
-    onDrawBehind {
-        clipPath(silhouette, ClipOp.Difference) {
-            shadow.apply { draw(size) }
-        }
-    }
 }
 
 @OptIn(UnstableSaltUiApi::class)
