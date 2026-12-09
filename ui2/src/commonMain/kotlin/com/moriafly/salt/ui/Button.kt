@@ -487,6 +487,35 @@ internal data class ButtonMetrics(
     val contentPadding: PaddingValues,
     val iconSize: Dp,
     val iconSpacing: Dp
-)
+) {
+    companion object {
+        private val SmallMobile = ButtonMetrics(
+            containerHeight = 32.dp,
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            iconSize = 20.dp,
+            iconSpacing = 6.dp
+        )
+
+        private val RegularMobile = ButtonMetrics(
+            containerHeight = 44.dp,
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            iconSize = 22.dp,
+            iconSpacing = 8.dp
+        )
+
+        private val LargeMobile = ButtonMetrics(
+            containerHeight = 52.dp,
+            contentPadding = PaddingValues(horizontal = 20.dp),
+            iconSize = 24.dp,
+            iconSpacing = 8.dp
+        )
+
+        fun mobile(size: ControlSize): ButtonMetrics = when (size) {
+            ControlSize.Small -> SmallMobile
+            ControlSize.Regular -> RegularMobile
+            ControlSize.Large -> LargeMobile
+        }
+    }
+}
 
 internal expect fun platformButtonMetrics(size: ControlSize): ButtonMetrics

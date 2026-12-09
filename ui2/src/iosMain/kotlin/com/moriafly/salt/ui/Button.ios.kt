@@ -19,32 +19,5 @@
 
 package com.moriafly.salt.ui
 
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.ui.unit.dp
-
-private val SmallButtonMetrics = ButtonMetrics(
-    containerHeight = 32.dp,
-    contentPadding = PaddingValues(horizontal = 12.dp),
-    iconSize = 18.dp,
-    iconSpacing = 6.dp
-)
-
-private val RegularButtonMetrics = ButtonMetrics(
-    containerHeight = 44.dp,
-    contentPadding = PaddingValues(horizontal = 16.dp),
-    iconSize = 20.dp,
-    iconSpacing = 8.dp
-)
-
-private val LargeButtonMetrics = ButtonMetrics(
-    containerHeight = 52.dp,
-    contentPadding = PaddingValues(horizontal = 20.dp),
-    iconSize = 22.dp,
-    iconSpacing = 8.dp
-)
-
-internal actual fun platformButtonMetrics(size: ControlSize): ButtonMetrics = when (size) {
-    ControlSize.Small -> SmallButtonMetrics
-    ControlSize.Regular -> RegularButtonMetrics
-    ControlSize.Large -> LargeButtonMetrics
-}
+internal actual fun platformButtonMetrics(size: ControlSize): ButtonMetrics =
+    ButtonMetrics.mobile(size)
