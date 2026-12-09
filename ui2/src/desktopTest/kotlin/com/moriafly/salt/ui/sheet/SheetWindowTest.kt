@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -311,6 +312,73 @@ class SheetWindowTest {
     }
 
     @Test
+    fun switchingSheetsRestoresTheListUnlessItsRequestWasCancelled() = runDesktopComposeUiTest {
+        val fixture = SheetFixture(bottom = true, list = true, switching = true)
+        setContent { fixture.Content() }
+        val robot = fixture.activate()
+        try {
+            fixture.click(robot, "Open")
+            onNodeWithText("Row 0").assertIsDisplayed()
+            val listBounds = fixture.bounds.getValue("list")
+            fixture.movePoint(robot, listBounds.center.x, listBounds.center.y)
+            robot.mouseWheel(8)
+            robot.delay(450)
+            onNodeWithText("Row 0").assertDoesNotExist()
+
+            fixture.click(robot, "Open second")
+            waitForIdle()
+            onNodeWithTag("second-panel").assertIsDisplayed()
+            onNodeWithTag("sheet-panel").assertDoesNotExist()
+            robot.pressKey(KeyEvent.VK_ESCAPE)
+            assertEquals(listBounds, fixture.awaitStableBounds("list"))
+            onNodeWithTag("sheet-panel").assertIsDisplayed()
+            onNodeWithText("Row 0").assertDoesNotExist()
+
+            fixture.click(robot, "Open second")
+            fixture.click(robot, "Cancel first")
+            onNodeWithTag("second-panel").assertIsDisplayed()
+            robot.pressKey(KeyEvent.VK_ESCAPE)
+            waitForIdle()
+            onNodeWithTag("sheet-panel").assertDoesNotExist()
+            onNodeWithTag("second-panel").assertDoesNotExist()
+            fixture.click(robot, "Background")
+            runOnIdle {
+                assertEquals(0, fixture.requests)
+                assertEquals(1, fixture.backgroundClicks)
+            }
+        } finally {
+            fixture.restorePointer(robot)
+        }
+    }
+
+    @Test
+    fun rapidSwitchesBetweenTwoSheetsRestoreInputToTheFirst() = runDesktopComposeUiTest {
+        val fixture = SheetFixture(switching = true)
+        setContent { fixture.Content() }
+        val robot = fixture.activate()
+        try {
+            fixture.click(robot, "Open")
+            fixture.click(robot, "Recreate first")
+            onNodeWithText("Recreated sheet").assertIsDisplayed()
+            fixture.click(robot, "Open second")
+            fixture.awaitStableBounds("Switch quickly")
+            waitUntil(timeoutMillis = 5_000) { "panel" !in fixture.bounds }
+            fixture.click(robot, "Switch quickly")
+            waitUntil(timeoutMillis = 5_000) { fixture.finishedSwitching }
+            waitForIdle()
+            onNodeWithTag("second-panel").assertDoesNotExist()
+            onNodeWithTag("sheet-panel").assertIsDisplayed()
+            fixture.click(robot, "Inside")
+            runOnIdle {
+                assertEquals(1, fixture.insideClicks)
+                assertEquals(0, fixture.requests)
+            }
+        } finally {
+            fixture.restorePointer(robot)
+        }
+    }
+
+    @Test
     fun ownerResizeKeepsSheetUsableAndOtherWindowAcceptsInput() = runDesktopComposeUiTest {
         val owner = SheetFixture(windowX = 50.dp, resizeWindow = true)
         val other = SheetFixture(windowX = 850.dp)
@@ -406,7 +474,8 @@ internal class SheetFixture(
     private val initialWindowSize: DpSize = DpSize(720.dp, 640.dp),
     private val adaptiveControls: Boolean = false,
     private val adaptiveSizes: List<DpSize> = emptyList(),
-    private val undecorated: Boolean = false
+    private val undecorated: Boolean = false,
+    private val switching: Boolean = false
 ) {
     lateinit var window: ComposeWindow
     private val coordinates = ConcurrentHashMap<String, LayoutCoordinates>()
@@ -430,6 +499,11 @@ internal class SheetFixture(
         }
     var properties by mutableStateOf(SheetProperties(dismissible = dismissible))
     var visible by mutableStateOf(false)
+    private var primaryGeneration by mutableIntStateOf(0)
+    private var secondCreated by mutableStateOf(false)
+    private var secondVisible by mutableStateOf(false)
+    var finishedSwitching by mutableStateOf(false)
+        private set
     private var nextWindowSize = 0
     var requests by mutableIntStateOf(0)
     var insideClicks by mutableIntStateOf(0)
@@ -469,15 +543,20 @@ internal class SheetFixture(
 
     @Composable
     private fun WindowContent(windowState: WindowState) {
-        if (adaptiveControls) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(probe("owner"))
-            )
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (adaptiveControls) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(probe("owner"))
+                )
+            }
+            BackgroundContent()
+            key(primaryGeneration) {
+                PrimarySheet(windowState)
+            }
+            if (secondCreated) SecondSheet()
         }
-        BackgroundContent()
-        PrimarySheet(windowState)
     }
 
     @Composable
@@ -502,10 +581,16 @@ internal class SheetFixture(
                 requests++
                 if (!retainRequest) visible = false
             },
-            title = "Sheet test",
+            title = if (primaryGeneration == 0) "Sheet test" else "Recreated sheet",
             modifier = probe("panel").testTag("sheet-panel"),
             properties = sheetProperties(),
             actions = {
+                if (switching) {
+                    FixtureButton("Open second") {
+                        secondCreated = true
+                        secondVisible = true
+                    }
+                }
                 FixtureButton("Program close") { visible = false }
             }
         ) {
@@ -514,6 +599,34 @@ internal class SheetFixture(
                     visible = false
                     delay(80)
                     visible = true
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun SecondSheet() {
+        val scope = rememberCoroutineScope()
+        Sheet(
+            visible = secondVisible,
+            onDismissRequest = { secondVisible = false },
+            title = "Second sheet",
+            modifier = Modifier.testTag("second-panel"),
+            properties = sheetProperties()
+        ) {
+            Column {
+                FixtureButton("Cancel first") { visible = false }
+                FixtureButton("Switch quickly") {
+                    scope.launch {
+                        repeat(5) {
+                            secondVisible = false
+                            delay(80)
+                            secondVisible = true
+                            delay(80)
+                        }
+                        secondVisible = false
+                        finishedSwitching = true
+                    }
                 }
             }
         }
@@ -567,6 +680,7 @@ internal class SheetFixture(
         onReopen: () -> Unit
     ) {
         FixtureButton("Inside") { insideClicks++ }
+        if (switching) FixtureButton("Recreate first") { primaryGeneration++ }
         if (!adaptiveControls) {
             FixtureButton(text = "Reopen", onClick = onReopen)
             Text("Inside clicks: $insideClicks")
@@ -625,10 +739,10 @@ internal class SheetFixture(
     fun click(robot: Robot, key: String) {
         val rect = awaitStableBounds(key)
         clickPoint(robot, rect.center.x, rect.center.y)
-        if (visible) awaitStableBounds("panel")
+        if (visible && !secondVisible) awaitStableBounds("panel")
     }
 
-    private fun awaitStableBounds(key: String): Rect {
+    fun awaitStableBounds(key: String): Rect {
         val deadline = System.nanoTime() + 5_000_000_000L
         var previous: Rect? = null
         var stableSince = System.nanoTime()

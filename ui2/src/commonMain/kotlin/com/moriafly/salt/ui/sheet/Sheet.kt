@@ -69,7 +69,9 @@ import com.moriafly.salt.ui.sheet.internal.rememberSheetLease
  * [SheetDisplayMode.Bottom] supports height detents.
  * Glass and blur menus in [content] and [actions] sample the Sheet panel automatically.
  *
- * Only one Sheet in the same owning window may have [visible] set to true.
+ * The most recently requested Sheet in the same owning window takes over presentation and input.
+ * The previous Sheet exits and keeps its saveable content state and detent while [visible] is true.
+ * It enters again when requests above it have ended.
  * To replace a Sheet, hide the current one and show the next in the same state update.
  * Their surface animations overlap while the next Sheet takes over the scrim and input.
  *
@@ -130,19 +132,23 @@ fun Sheet(
                 onDetentChanged = { preferred.value = it }
             )
         }
-    val lease = rememberSheetLease(visible = visible, state = transitionState)
+    val lease = rememberSheetLease(
+        visible = visible,
+        state = transitionState
+    )
     val coordinator = lease.coordinator
+    val showing = coordinator.activeLease === lease
     val contentState = rememberSaveableStateHolder()
     var contentKey by rememberSaveable { mutableIntStateOf(0) }
     var retained by remember { mutableStateOf(false) }
-    val present = visible || retained
+    val present = showing || retained
     val owner = remember { Any() }
     val currentVisible by rememberUpdatedState(visible)
     val currentProperties by rememberUpdatedState(properties)
     val currentDismissRequest by rememberUpdatedState(onDismissRequest)
-    val requestDismiss = remember {
+    val requestDismiss = remember(lease) {
         {
-            if (currentVisible) currentDismissRequest()
+            if (currentVisible && coordinator.activeLease === lease) currentDismissRequest()
         }
     }
 
@@ -151,19 +157,19 @@ fun Sheet(
         onDispose { state.detach(owner) }
     }
     SideEffect {
-        transitionState.updateVisibility(visible = visible)
+        transitionState.updateVisibility(visible = showing)
         state.updatePresentation(owner = owner, present = present)
     }
-    LaunchedEffect(visible, lease) {
-        if (visible) {
+    LaunchedEffect(showing, lease) {
+        if (showing) {
             retained = true
         } else if (!retained) {
             return@LaunchedEffect
         }
         coordinator.awaitPresentationReady()
-        if (visible) coordinator.acquire(lease)
-        transitionState.animateVisible(visible)
-        if (!visible) {
+        if (showing) coordinator.acquire(lease)
+        transitionState.animateVisible(showing)
+        if (!showing) {
             retained = false
             coordinator.release(lease)
         }
@@ -179,7 +185,7 @@ fun Sheet(
 
     if (present) {
         // Dispose the dim animation with the host so hidden Sheets cannot retain a gray overlay.
-        val replacing = !visible && coordinator.hasVisibleSheet
+        val replacing = !showing && coordinator.hasVisibleSheet
         val dimAlpha = animateFloatAsState(
             targetValue = if (replacing) SheetDefaults.SCRIM_OPACITY else 0f,
             animationSpec = tween(200),
@@ -187,7 +193,7 @@ fun Sheet(
         )
         SheetHost(
             lease = lease,
-            inputEnabled = visible,
+            inputEnabled = showing,
             displayMode = properties.displayMode,
             adaptiveWindow = LocalSaltAdaptiveWindow.current,
             backgroundColor = SaltTheme.colors.background,
@@ -202,7 +208,7 @@ fun Sheet(
                             state = transitionState,
                             scrimAlpha = { if (environment.drawsScrim) lease.scrimAlpha else 0f },
                             dimAlpha = { dimAlpha.value },
-                            visible = visible,
+                            visible = showing,
                             onDismissRequest = requestDismiss,
                             modifier = modifier,
                             environment = environment,

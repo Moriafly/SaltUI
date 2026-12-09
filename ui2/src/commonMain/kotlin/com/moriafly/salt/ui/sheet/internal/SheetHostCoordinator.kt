@@ -19,14 +19,11 @@ package com.moriafly.salt.ui.sheet.internal
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.structuralEqualityPolicy
@@ -42,10 +39,12 @@ private val coordinators = mutableMapOf<WindowInfo, SheetHostCoordinator>()
 
 internal class SheetHostCoordinator {
     private val presentations = mutableStateListOf<SheetLease>()
-    val requests = mutableStateMapOf<SheetLease, State<Boolean>>()
+    private val requests = mutableStateListOf<SheetLease>()
+    private var registeredCount = 0
 
-    val hasVisibleSheet: Boolean get() = requests.values.any { it.value }
-    val activeLease: SheetLease? get() = requests.entries.firstOrNull { it.value.value }?.key
+    val isUnused: Boolean get() = registeredCount == 0
+    val hasVisibleSheet: Boolean get() = requests.isNotEmpty()
+    val activeLease: SheetLease? get() = requests.lastOrNull()
 
     val scrimAlpha: Float by derivedStateOf(structuralEqualityPolicy()) {
         val progress = presentations.fold(0f) { total, lease ->
@@ -61,14 +60,19 @@ internal class SheetHostCoordinator {
         lease.windowAttached = attached
     }
 
-    fun register(lease: SheetLease, request: State<Boolean>) {
-        requests[lease] = request
+    fun register() {
+        registeredCount++
+    }
+
+    fun addRequest(lease: SheetLease) {
+        requests.add(lease)
+    }
+
+    fun removeRequest(lease: SheetLease) {
+        requests.remove(lease)
     }
 
     fun acquire(lease: SheetLease) {
-        check(requests.values.count { it.value } <= 1) {
-            "Only one Sheet per window may have visible = true"
-        }
         if (lease !in presentations) presentations.add(lease)
     }
 
@@ -83,8 +87,8 @@ internal class SheetHostCoordinator {
     }
 
     fun unregister(lease: SheetLease) {
+        registeredCount--
         updateWindowAttachment(lease = lease, attached = false)
-        requests.remove(lease)
         release(lease)
     }
 }
@@ -105,18 +109,31 @@ internal class SheetLease(
 }
 
 @Composable
-internal fun rememberSheetLease(visible: Boolean, state: SheetTransitionState): SheetLease {
+internal fun rememberSheetLease(
+    visible: Boolean,
+    state: SheetTransitionState
+): SheetLease {
     val owner = LocalWindowInfo.current
-    val request = rememberUpdatedState(visible)
     val lease = remember(owner) {
         val coordinator = coordinators.getOrPut(owner) { SheetHostCoordinator() }
         SheetLease(coordinator = coordinator, state = state)
     }
+    val coordinator = lease.coordinator
     DisposableEffect(lease) {
-        lease.coordinator.register(lease = lease, request = request)
+        // The previous window lease may have been disposed earlier in the same apply pass.
+        coordinators.getOrPut(owner) { coordinator }
+        coordinator.register()
         onDispose {
-            lease.coordinator.unregister(lease)
-            if (lease.coordinator.requests.isEmpty()) coordinators.remove(owner)
+            coordinator.unregister(lease)
+            if (coordinator.isUnused && coordinators[owner] === coordinator) {
+                coordinators.remove(owner)
+            }
+        }
+    }
+    if (visible) {
+        DisposableEffect(lease) {
+            coordinator.addRequest(lease)
+            onDispose { coordinator.removeRequest(lease) }
         }
     }
     return lease
