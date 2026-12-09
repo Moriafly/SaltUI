@@ -33,6 +33,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -45,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -84,6 +86,8 @@ import com.moriafly.salt.ui.sheet.SheetDisplayMode
 import com.moriafly.salt.ui.sheet.SheetProperties
 import com.moriafly.salt.ui.sheet.SheetScope
 import com.moriafly.salt.ui.util.WindowUtil
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -278,7 +282,11 @@ class SheetInteractionTest {
     @Test
     fun pendingHandoffBlocksNativeBackgroundAndKeyboardInput() {
         for (displayMode in listOf(SheetDisplayMode.Bottom, SheetDisplayMode.Floating)) {
-            val fixture = AndroidSheetFixture(handoff = true, displayMode = displayMode)
+            val fixture = AndroidSheetFixture(
+                handoff = true,
+                displayMode = displayMode,
+                dismissalProperties = SheetProperties(dismissOnClickOutside = false)
+            )
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 scenario.onActivity { it.setContent { fixture.Content() } }
                 shown(By.text("Open sheet"))
@@ -327,6 +335,27 @@ class SheetInteractionTest {
                 click(By.text("Background"))
                 shown(By.text("Background: 1"))
             }
+        }
+    }
+
+    @Test
+    fun rapidSheetSwitchesRestoreTheRequestedSheetAndItsInput() {
+        val fixture = AndroidSheetFixture(handoff = true, restoreCoveredSheet = true)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { it.setContent { fixture.Content() } }
+            click(By.text("Open sheet"))
+            click(By.text("Switch sheet"))
+            shown(By.text("Next fixture sheet"))
+            assertTrue(device.wait(Until.gone(By.text("Fixture sheet")), 5_000))
+            click(By.text("Switch quickly"))
+            shown(By.text("Fixture sheet"))
+            assertTrue(device.wait(Until.gone(By.text("Next fixture sheet")), 5_000))
+            click(By.text("Inside"))
+            shown(By.text("Inside: 1"))
+            shown(By.text("Requests: 0"))
+            click(By.text("Program close"))
+            click(By.text("Background"))
+            shown(By.text("Background: 1"))
         }
     }
 
@@ -647,7 +676,10 @@ class SheetInteractionTest {
         )
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { it.setContent { fixture.Content() } }
-            val background = device.wait(Until.findObject(By.text("Background")), 5_000).visibleBounds
+            val background = device.wait(
+                Until.findObject(By.text("Background")),
+                5_000
+            ).visibleBounds
             click(By.text("Open sheet"))
             device.click(background.centerX(), background.centerY())
             SystemClock.sleep(300)
@@ -675,7 +707,10 @@ class SheetInteractionTest {
         )
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { it.setContent { fixture.Content() } }
-            val background = device.wait(Until.findObject(By.text("Background")), 5_000).visibleBounds
+            val background = device.wait(
+                Until.findObject(By.text("Background")),
+                5_000
+            ).visibleBounds
             click(By.text("Open sheet"))
             device.pressBack()
             SystemClock.sleep(300)
@@ -920,6 +955,7 @@ private class AndroidSheetFixture(
     private val systemBarControls: Boolean = false,
     private val displayMode: SheetDisplayMode = SheetDisplayMode.Bottom,
     private val handoff: Boolean = false,
+    private val restoreCoveredSheet: Boolean = false,
     private val dismissalProperties: SheetProperties = SheetProperties(dismissible = dismissible)
 ) {
     var visible by mutableStateOf(false)
@@ -1090,7 +1126,7 @@ private class AndroidSheetFixture(
     }
 
     @Composable
-    private fun ButtonContent() {
+    private fun ColumnScope.ButtonContent() {
         Button(onClick = { insideClicks++ }, text = "Inside")
         if (systemBarControls) {
             Button(
@@ -1101,7 +1137,7 @@ private class AndroidSheetFixture(
         if (handoff) {
             Button(
                 onClick = {
-                    visible = false
+                    if (!restoreCoveredSheet) visible = false
                     nextVisible = true
                 },
                 text = "Switch sheet"
@@ -1127,6 +1163,7 @@ private class AndroidSheetFixture(
 
     @Composable
     private fun NextSheet() {
+        val scope = rememberCoroutineScope()
         Sheet(
             visible = nextVisible,
             onDismissRequest = {
@@ -1134,12 +1171,29 @@ private class AndroidSheetFixture(
                 if (!retain) nextVisible = false
             },
             title = "Next fixture sheet",
-            properties = SheetProperties(displayMode = displayMode, dismissible = dismissible),
+            properties = dismissalProperties.copy(displayMode = displayMode),
             actions = {
                 Button(onClick = { nextVisible = false }, text = "Close next sheet")
             }
         ) {
-            Button(onClick = { insideClicks++ }, text = "Inside next sheet")
+            if (restoreCoveredSheet) {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            repeat(5) {
+                                nextVisible = false
+                                delay(80)
+                                nextVisible = true
+                                delay(80)
+                            }
+                            nextVisible = false
+                        }
+                    },
+                    text = "Switch quickly"
+                )
+            } else {
+                Button(onClick = { insideClicks++ }, text = "Inside next sheet")
+            }
         }
     }
 }
