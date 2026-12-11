@@ -19,7 +19,8 @@ package com.moriafly.salt.ui.material
 
 import androidx.compose.foundation.border
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.CacheDrawScope
+import androidx.compose.ui.draw.DrawResult
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -145,45 +146,41 @@ internal fun Modifier.glassRimHighlight(
     )
 }
 
-internal fun Modifier.darkCircularRim(): Modifier = drawWithCache {
-    if (size.width != size.height || size.isEmpty()) {
-        onDrawWithContent { drawContent() }
-    } else {
-        val outerRadius = size.width / 2f
-        val width = 2.295.dp.toPx().coerceAtMost(outerRadius)
-        val radius = outerRadius - width / 2f
-        val stroke = Stroke(width)
+internal fun CacheDrawScope.drawCircularRim(): DrawResult {
+    val outerRadius = size.width / 2f
+    val width = 2.295.dp.toPx().coerceAtMost(outerRadius)
+    val radius = outerRadius - width / 2f
+    val stroke = Stroke(width)
 
-        // Mirror the top half so both poles have the same light and the sides stay quiet.
-        val light = Brush.verticalGradient(
-            0f to Color.White.copy(alpha = 0.405f),
-            0.044f to Color.White.copy(alpha = 0.37f),
-            0.11f to Color.White.copy(alpha = 0.266f),
-            0.24f to Color.White.copy(alpha = 0.211f),
-            0.5f to Color.White.copy(alpha = 0.145f),
-            0.76f to Color.White.copy(alpha = 0.046f),
-            1f to Color.White.copy(alpha = 0.01f),
-            endY = outerRadius,
-            tileMode = TileMode.Mirror
-        )
-        // Scale the bright edge and its faint tail together, including on very small circles.
-        val radialSpan = width / outerRadius
-        val falloff = Brush.radialGradient(
-            0f to Color.Transparent,
-            (1f - radialSpan) to Color.Transparent,
-            (1f - 0.5882f * radialSpan) to Color.White.copy(alpha = 0.065f),
-            (1f - 0.4576f * radialSpan) to Color.White.copy(alpha = 0.13f),
-            1f to Color.White,
-            radius = outerRadius
-        )
-        val brush = Brush.composite(
-            dstBrush = light,
-            srcBrush = falloff,
-            blendMode = BlendMode.DstIn
-        )
-        onDrawWithContent {
-            drawContent()
-            drawCircle(brush = brush, radius = radius, style = stroke)
-        }
+    // Mirror the top half so both poles have the same light and the sides stay quiet.
+    val light = Brush.verticalGradient(
+        0f to Color.White.copy(alpha = 0.405f),
+        0.044f to Color.White.copy(alpha = 0.37f),
+        0.11f to Color.White.copy(alpha = 0.266f),
+        0.24f to Color.White.copy(alpha = 0.211f),
+        0.5f to Color.White.copy(alpha = 0.145f),
+        0.76f to Color.White.copy(alpha = 0.046f),
+        1f to Color.White.copy(alpha = 0.01f),
+        endY = outerRadius,
+        tileMode = TileMode.Mirror
+    )
+    // Scale the bright edge and its faint tail together, including on very small circles.
+    val radialSpan = width / outerRadius
+    val falloff = Brush.radialGradient(
+        0f to Color.Transparent,
+        (1f - radialSpan) to Color.Transparent,
+        (1f - 0.5882f * radialSpan) to Color.White.copy(alpha = 0.065f),
+        (1f - 0.4576f * radialSpan) to Color.White.copy(alpha = 0.13f),
+        1f to Color.White,
+        radius = outerRadius
+    )
+    val brush = Brush.composite(
+        dstBrush = light,
+        srcBrush = falloff,
+        blendMode = BlendMode.DstIn
+    )
+    return onDrawWithContent {
+        drawContent()
+        drawCircle(brush = brush, radius = radius, style = stroke)
     }
 }

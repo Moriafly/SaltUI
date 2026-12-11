@@ -27,6 +27,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -310,6 +313,85 @@ class GlassRenderingTest {
     }
 
     @Test
+    fun horizontalCapsulesSoftenWhereTheStraightEdgeMeetsTheCap() {
+        val density = Density(3f)
+        for (surface in listOf(DpSize(88.dp, 44.dp), DpSize(368.dp, 56.dp))) {
+            val radius = with(density) { (surface.height / 2f).roundToPx() }
+            val width = with(density) { surface.width.roundToPx() }
+            val pixels = renderGlass(
+                isDarkTheme = true,
+                surfaceSize = surface,
+                sceneSize = IntSize(width + 16, 2 * radius + 16),
+                density = density,
+                shape = if (surface.width == 88.dp) CircleShape else RoundedCornerShape(28.dp)
+            ) { Box(Modifier.fillMaxSize().background(Color.Black)) }
+
+            for (fromTop in listOf(true, false)) {
+                val y = if (fromTop) 8 else pixels.height - 9
+                val inward = if (fromTop) 1 else -1
+                val flat = pixels[width / 2 + 8, y].red
+                for (join in listOf(8 + radius, width + 7 - radius)) {
+                    // The light starts moving inward before the geometric tangent.
+                    val outer = pixels[join, y].red
+                    val peak = (1..4).maxOf { pixels[join, y + it * inward].red }
+                    assertTrue(peak > outer + 0.08f, "Abrupt join at ($join, $y): $outer, $peak")
+                    assertTrue(
+                        peak in (flat - 0.12f)..(flat + 0.01f),
+                        "Uneven shoulder: $peak, $flat"
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun changingOnlyTheCornerRadiusRestoresTheMatchingHighlight() {
+        val size = DpSize(88.dp, 44.dp)
+        val density = Density(3f)
+        val radius = mutableFloatStateOf(22f)
+        val corner = object : CornerSize {
+            override fun toPx(shapeSize: Size, density: Density): Float =
+                with(density) { radius.floatValue.dp.toPx() }
+        }
+        val backdrop: @Composable () -> Unit = {
+            Box(Modifier.fillMaxSize().background(Color.Black))
+        }
+        val references = listOf(22f, 8f).associateWith {
+            renderGlass(
+                isDarkTheme = true,
+                surfaceSize = size,
+                density = density,
+                shape = RoundedCornerShape(it.dp),
+                backdrop = backdrop
+            )
+        }
+        assertTrue(references.getValue(22f)[150, 27] != references.getValue(8f)[150, 27])
+        glassScene(
+            isDarkTheme = true,
+            sceneSize = IntSize(SCENE_WIDTH, SCENE_HEIGHT),
+            density = density,
+            effect = GlassEffect.Regular(),
+            surfaceSize = { size },
+            shape = RoundedCornerShape(corner),
+            backdrop = backdrop
+        ).use { scene ->
+            var time = 0L
+            for (value in listOf(22f, 8f, 22f)) {
+                radius.floatValue = value
+                repeat(3) {
+                    scene.render(time).close()
+                    time += 16_666_667L
+                }
+                val frame = scene.pixelsAt(time)
+                val expected = references.getValue(value)
+                for (x in 80..151) {
+                    for (y in 23..34) assertEquals(expected[x, y], frame[x, y])
+                }
+            }
+        }
+    }
+
+    @Test
     fun compactGlassUsesTheSameSoftOuterShadowAsLargerSurfaces() {
         val pixels = renderGlass(isDarkTheme = true, surfaceSize = DpSize(44.dp, 44.dp)) {
             Box(Modifier.fillMaxSize().background(Color.White))
@@ -363,8 +445,10 @@ class GlassRenderingTest {
                     "Uneven rim at y=$edgeY on $backdrop"
                 )
                 assertTrue(edge.min() > body + 0.05f, "Missing rim at y=$edgeY on $backdrop")
-                val inside = pixels[250, edgeY + 4 * inward].compositeOver(backdrop).red
-                assertEquals(body, inside, absoluteTolerance = 4f / 255f)
+                val tail = pixels[250, edgeY + 4 * inward].compositeOver(backdrop).red
+                assertTrue(tail in (body + 2f / 255f)..(edge.min() - 0.05f))
+                val face = pixels[250, edgeY + 12 * inward].compositeOver(backdrop).red
+                assertEquals(body, face, absoluteTolerance = 2f / 255f)
             }
         }
     }
@@ -413,8 +497,11 @@ class GlassRenderingTest {
                     lift in 0.025f..0.25f,
                     "Expected a subtle visible rim at y=$edgeY, dark=$isDarkTheme, lift=$lift"
                 )
+                val depth = if (isDarkTheme) 6 else 1
+                val faceY = edgeY + (insideY - edgeY) * depth
                 assertTrue(
-                    pixels[centerX, insideY].red <= body + 0.025f,
+                    pixels[centerX, insideY].red < pixels[centerX, edgeY].red &&
+                        pixels[centerX, faceY].red <= body + 0.025f,
                     "Expected the rim to recede toward the interior, dark=$isDarkTheme"
                 )
             }
@@ -662,9 +749,17 @@ class GlassRenderingTest {
         sceneSize: IntSize = IntSize(SCENE_WIDTH, SCENE_HEIGHT),
         density: Density = Density(1f),
         effect: GlassEffect = GlassEffect.Regular(),
+        shape: RoundedCornerShape = CircleShape,
         backdrop: @Composable () -> Unit
-    ): PixelMap = glassScene(isDarkTheme, sceneSize, density, effect, { surfaceSize }, backdrop)
-        .renderPixels()
+    ): PixelMap = glassScene(
+        isDarkTheme = isDarkTheme,
+        sceneSize = sceneSize,
+        density = density,
+        effect = effect,
+        surfaceSize = { surfaceSize },
+        shape = shape,
+        backdrop = backdrop
+    ).renderPixels()
 
     private fun glassScene(
         isDarkTheme: Boolean,
@@ -672,6 +767,7 @@ class GlassRenderingTest {
         density: Density,
         effect: GlassEffect,
         surfaceSize: () -> DpSize,
+        shape: RoundedCornerShape = CircleShape,
         backdrop: @Composable () -> Unit
     ): ImageComposeScene =
         ImageComposeScene(
@@ -698,7 +794,7 @@ class GlassRenderingTest {
                         modifier = Modifier
                             .align(Alignment.Center)
                             .size(surfaceSize())
-                            .glass(source)
+                            .glass(source, shape = shape)
                     )
                 }
             }

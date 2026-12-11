@@ -55,7 +55,6 @@ import androidx.compose.ui.graphics.withSave
 import androidx.compose.ui.graphics.withSaveLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.findRootCoordinates
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.LayoutAwareModifierNode
@@ -907,28 +906,24 @@ private fun Modifier.glassMaterial(
             is GlassEffect.Regular -> {
                 val backgroundColor = if (isDarkTheme) effect.darkColor else effect.lightColor
                 val tintColor = if (isDarkTheme) effect.darkTint else effect.lightTint
-                // CircleShape also produces capsules. Only replace the rim on an actual circle.
-                val circularRim = if (isDarkTheme && shape == CircleShape) {
-                    remember { mutableStateOf(false) }
+                val rim = if (isDarkTheme) {
+                    val density = LocalDensity.current
+                    val direction = LocalLayoutDirection.current
+                    remember(shape, density, direction) { DarkGlassRim(shape, density, direction) }
                 } else {
                     null
                 }
-                val glassStyle = remember(shape, effect, isDarkTheme, circularRim) {
+                val glassStyle = remember(shape, effect, isDarkTheme, rim) {
                     GlassStyles.regularSurface(isDarkTheme).then {
                         shape(shape)
                         backgroundColor(backgroundColor)
                         tint(tintColor)
-                        if (circularRim?.value == true) {
+                        if (rim?.replacesHighlight == true) {
                             rimHighlight(intensity = 0f, width = 0.dp, sides = 0f)
                         }
                     }
                 }
-                val surface = if (circularRim != null) {
-                    onSizeChanged { circularRim.value = it.width == it.height && it.width > 0 }
-                        .darkCircularRim()
-                } else {
-                    this
-                }
+                val surface = if (rim == null) this else darkGlassRim(rim)
                 surface.refractiveGlass(
                     selection = selection,
                     shape = shape,
