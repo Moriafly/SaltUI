@@ -19,8 +19,10 @@ package com.moriafly.salt.sample.ui
 
 import android.graphics.Bitmap
 import android.os.Build
+import android.view.View
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -34,6 +36,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -55,12 +59,67 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.math.ceil
+import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Color as AndroidColor
 
 @OptIn(UnstableSaltUiApi::class)
 @RunWith(AndroidJUnit4::class)
 class GlassFallbackRenderingTest {
+    @Test
+    fun darkCapsuleKeepsItsHighlightOnASoftwareCanvas() {
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val measured = CountDownLatch(1)
+            lateinit var view: ComposeView
+            scenario.onActivity { activity ->
+                view = ComposeView(activity)
+                view.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+                activity.setContentView(view)
+                view.setContent {
+                    SaltTheme(configs = SaltConfigs.default(isDarkTheme = true)) {
+                        Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
+                            Box(
+                                Modifier
+                                    .size(88.dp, 44.dp)
+                                    .onSizeChanged { measured.countDown() }
+                                    .glass(
+                                        source = rememberGlassSource(),
+                                        effect = GlassEffect.Regular()
+                                    )
+                            )
+                        }
+                    }
+                }
+            }
+            assertTrue("Capsule was not laid out", measured.await(5, TimeUnit.SECONDS))
+            instrumentation.waitForIdleSync()
+            scenario.onActivity {
+                val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+                try {
+                    view.draw(AndroidCanvas(bitmap))
+                    val x = bitmap.width / 2
+                    val centerY = bitmap.height / 2
+                    val face = AndroidColor.red(bitmap.getPixel(x, centerY))
+                    val radius = (22 * view.resources.displayMetrics.density).toInt()
+                    for (direction in listOf(-1, 1)) {
+                        val edge = centerY + direction * radius
+                        val peak = (-2..2).maxOf { AndroidColor.red(bitmap.getPixel(x, edge + it)) }
+                        assertTrue(
+                            "Missing software rim at y=$edge: face=$face, peak=$peak",
+                            peak > face + 8
+                        )
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+        }
+    }
+
     @Test
     fun transparentGlassBlursAndUpdatesItsBackdropOnAndroid12() {
         assumeTrue(Build.VERSION.SDK_INT in Build.VERSION_CODES.S..Build.VERSION_CODES.S_V2)

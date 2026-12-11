@@ -131,18 +131,16 @@ internal object GlassStyles {
 internal fun Modifier.glassRimHighlight(
     shape: Shape,
     isDarkTheme: Boolean
-): Modifier {
+): Modifier = border(width = 1.dp, brush = glassRimBrush(isDarkTheme), shape = shape)
+
+internal fun glassRimBrush(isDarkTheme: Boolean): Brush {
     val highlight = Color.White.copy(alpha = if (isDarkTheme) 0.12f else 0.35f)
     val fade = highlight.copy(alpha = 0f)
-    return border(
-        width = 1.dp,
-        brush = Brush.verticalGradient(
-            0f to highlight,
-            0.25f to fade,
-            0.75f to fade,
-            1f to highlight
-        ),
-        shape = shape
+    return Brush.verticalGradient(
+        0f to highlight,
+        0.25f to fade,
+        0.75f to fade,
+        1f to highlight
     )
 }
 

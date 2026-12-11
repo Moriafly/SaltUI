@@ -19,23 +19,41 @@ package com.moriafly.salt.ui.material
 
 import android.graphics.RuntimeShader
 import android.os.Build
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Shader
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.nativeCanvas
 
 internal actual fun createCapsuleRim(density: Float): (DrawScope.() -> Unit)? {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
-    val shader = RuntimeShader(CAPSULE_RIM_SHADER)
-    shader.setFloatUniform("density", density)
     val brush = object : ShaderBrush() {
+        private val shader by lazy {
+            RuntimeShader(CAPSULE_RIM_SHADER).apply { setFloatUniform("density", density) }
+        }
+
         override fun createShader(size: Size): Shader {
             shader.setFloatUniform("halfSize", size.width / 2f, size.height / 2f)
             return shader
         }
     }
+    val fallback by lazy { glassRimBrush(isDarkTheme = true) }
+    val stroke = Stroke(density)
     return {
-        if (drawContext.canvas.nativeCanvas.isHardwareAccelerated) drawRect(brush)
+        if (drawContext.canvas.nativeCanvas.isHardwareAccelerated) {
+            drawRect(brush)
+        } else {
+            // Software canvases cannot draw RuntimeShader, including bitmap captures of a View.
+            inset(minOf(stroke.width, size.height) / 2f) {
+                drawRoundRect(
+                    brush = fallback,
+                    cornerRadius = CornerRadius(size.height / 2f),
+                    style = stroke
+                )
+            }
+        }
     }
 }
