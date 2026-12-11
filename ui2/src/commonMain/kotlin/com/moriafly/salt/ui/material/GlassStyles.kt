@@ -19,10 +19,14 @@ package com.moriafly.salt.ui.material
 
 import androidx.compose.foundation.border
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import com.moriafly.salt.ui.SaltColors
 import dev.chrisbanes.haze.blur.HazeBlurStyle
@@ -46,42 +50,14 @@ internal object GlassStyles {
     val SolidLightColor = RegularLightBackdrop.compositeOver(SaltColors.LightBackground)
     val SolidDarkColor = RegularDarkBackdrop.compositeOver(SaltColors.DarkBackground)
 
-    /**
-     * Shared base for Regular Glass, Transparent Glass, and glass popup menus.
-     *
-     * Disables Haze's default outline, rim highlight, and fallback scrim so each
-     * surface controls its own appearance.
-     */
-    fun regular(isDarkTheme: Boolean): GlassStyle = GlassStyle.regular.then {
-        optics {
-            copy(
-                depth = OpticalSizeValue.Fixed(1f),
-                blurRadius = OpticalSizeValue.Fixed(2.5.dp)
-            )
-        }
-        specularIntensity(0f)
-        edgeOutline(
-            color = Color.Transparent,
-            width = 0.dp
-        )
+    fun regular(isDarkTheme: Boolean): GlassStyle = base(isDarkTheme).then {
+        // A directional rim keeps dark straight edges even and softens around corners.
+        specularIntensity(if (isDarkTheme) 0f else GlassDefaults.specularIntensity)
         rimHighlight(
-            intensity = 0f,
-            width = 0.dp,
-            sides = 0f
+            intensity = if (isDarkTheme) 0.38f else 0.7f,
+            width = 1.dp,
+            sides = if (isDarkTheme) 0.22f else 0f
         )
-        fallbackColor(Color.Transparent)
-        // Use SaltTheme for SaltUI's lighting and tone adjustments.
-        if (isDarkTheme) {
-            edgeShadow(Color(0x33000000))
-            ambientResponse(0.08f)
-            contrast(DARK_CONTRAST)
-            whitePoint(-0.22f)
-        } else {
-            edgeShadow(GlassDefaults.edgeShadow)
-            ambientResponse(GlassDefaults.ambientResponse)
-            contrast(GlassDefaults.contrast)
-            whitePoint(GlassDefaults.whitePoint)
-        }
     }
 
     fun regularSurface(isDarkTheme: Boolean): GlassStyle = regular(isDarkTheme).then {
@@ -89,15 +65,18 @@ internal object GlassStyles {
         whitePoint(regularWhitePoint(isDarkTheme))
     }
 
-    fun transparent(isDarkTheme: Boolean): GlassStyle = regular(isDarkTheme).then {
+    fun transparent(isDarkTheme: Boolean): GlassStyle = base(isDarkTheme).then {
         tint(Color.Transparent)
         contrast(0f)
         whitePoint(0f)
+        specularIntensity(0f)
         rimHighlight(
             intensity = if (isDarkTheme) 0.25f else 0.7f,
             width = 1.dp,
             sides = 0f
         )
+        edgeOutline(color = Color.Transparent, width = 0.dp)
+        edgeShadow(if (isDarkTheme) Color(0x33000000) else GlassDefaults.edgeShadow)
     }
 
     fun blur(): HazeBlurStyle = HazeBlurStyle {
@@ -105,6 +84,38 @@ internal object GlassStyles {
         colorEffects(emptyList())
         blurRadius(16.dp)
         noiseFactor(0f)
+    }
+
+    private fun base(isDarkTheme: Boolean): GlassStyle = GlassStyle.regular.then {
+        optics {
+            copy(
+                depth = OpticalSizeValue.Fixed(1f),
+                blurRadius = OpticalSizeValue.Fixed(2.5.dp)
+            )
+        }
+        fallbackColor(Color.Transparent)
+        // Use SaltTheme for SaltUI's lighting and tone adjustments.
+        if (isDarkTheme) {
+            edgeOutline(
+                color = Color.Black.copy(alpha = 0.6f),
+                width = 0.7.dp,
+                topAndBottomStrength = 0.1f
+            )
+            edgeShadow(Color.Black.copy(alpha = 0.32f))
+            ambientResponse(0.08f)
+            contrast(DARK_CONTRAST)
+            whitePoint(-0.22f)
+        } else {
+            edgeOutline(
+                color = Color.Black.copy(alpha = 0.30f),
+                width = 0.48.dp,
+                topAndBottomStrength = 0.28f
+            )
+            edgeShadow(Color.Black.copy(alpha = 0.04f))
+            ambientResponse(GlassDefaults.ambientResponse)
+            contrast(GlassDefaults.contrast)
+            whitePoint(GlassDefaults.whitePoint)
+        }
     }
 
     // Apply the same lift and tint where the underlying color shows through.
@@ -132,4 +143,47 @@ internal fun Modifier.glassRimHighlight(
         ),
         shape = shape
     )
+}
+
+internal fun Modifier.darkCircularRim(): Modifier = drawWithCache {
+    if (size.width != size.height || size.isEmpty()) {
+        onDrawWithContent { drawContent() }
+    } else {
+        val outerRadius = size.width / 2f
+        val width = 2.295.dp.toPx().coerceAtMost(outerRadius)
+        val radius = outerRadius - width / 2f
+        val stroke = Stroke(width)
+
+        // Mirror the top half so both poles have the same light and the sides stay quiet.
+        val light = Brush.verticalGradient(
+            0f to Color.White.copy(alpha = 0.405f),
+            0.044f to Color.White.copy(alpha = 0.37f),
+            0.11f to Color.White.copy(alpha = 0.266f),
+            0.24f to Color.White.copy(alpha = 0.211f),
+            0.5f to Color.White.copy(alpha = 0.145f),
+            0.76f to Color.White.copy(alpha = 0.046f),
+            1f to Color.White.copy(alpha = 0.01f),
+            endY = outerRadius,
+            tileMode = TileMode.Mirror
+        )
+        // Scale the bright edge and its faint tail together, including on very small circles.
+        val radialSpan = width / outerRadius
+        val falloff = Brush.radialGradient(
+            0f to Color.Transparent,
+            (1f - radialSpan) to Color.Transparent,
+            (1f - 0.5882f * radialSpan) to Color.White.copy(alpha = 0.065f),
+            (1f - 0.4576f * radialSpan) to Color.White.copy(alpha = 0.13f),
+            1f to Color.White,
+            radius = outerRadius
+        )
+        val brush = Brush.composite(
+            dstBrush = light,
+            srcBrush = falloff,
+            blendMode = BlendMode.DstIn
+        )
+        onDrawWithContent {
+            drawContent()
+            drawCircle(brush = brush, radius = radius, style = stroke)
+        }
+    }
 }

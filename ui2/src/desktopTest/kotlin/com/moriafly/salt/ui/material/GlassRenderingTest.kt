@@ -155,22 +155,216 @@ class GlassRenderingTest {
     }
 
     @Test
-    fun restingGlassCapsuleHasThinEvenHighlightsOnBothStraightEdges() {
-        for (isDarkTheme in listOf(false, true)) {
-            val pixels = renderGlass(isDarkTheme, surfaceSize = DpSize(192.dp, 52.dp)) {
+    fun lightGlassKeepsAFaintVisibleEdgeOnWhiteAndLightGray() {
+        for (backdrop in listOf(Color.White, Color(0xFFF2F2F2))) {
+            val pixels = renderGlass(isDarkTheme = false, surfaceSize = DpSize(44.dp, 44.dp)) {
+                Box(Modifier.fillMaxSize().background(backdrop))
+            }
+
+            // Include the antialiased outline and the adjacent drop shadow on all sides.
+            var darkest = 1f
+            for (y in 61..118) {
+                for (x in 121..178) {
+                    darkest = minOf(darkest, pixels[x, y].compositeOver(backdrop).red)
+                }
+            }
+            val edgeContrast = backdrop.red - darkest
+            assertTrue(edgeContrast in 0.08f..0.34f, "Unexpected edge on $backdrop: $darkest")
+            val exterior = pixels[125, 90].compositeOver(backdrop)
+            assertTrue(exterior.red >= backdrop.red - 0.04f, "Dark outer shadow on $backdrop")
+        }
+    }
+
+    @Test
+    fun compactGlassKeepsItsHighlightsBalancedAcrossTheButton() {
+        for (dark in listOf(false, true)) {
+            val pixels = renderGlass(dark, surfaceSize = DpSize(44.dp, 44.dp)) {
                 Box(Modifier.fillMaxSize().background(Color(0xFF1C212D)))
             }
 
-            val side = maxOf(pixels[54, 90].red, pixels[245, 90].red)
-            for ((edgeY, insideY) in listOf(64 to 67, 115 to 112)) {
-                val midpoint = pixels[150, edgeY].red
+            val body = pixels[150, 90].red
+            val top = pixels[150, 68].red
+            assertTrue(top > body + 0.05f, "Expected a visible top rim, dark=$dark")
+            assertEquals(top, pixels[150, 111].red, absoluteTolerance = 0.02f)
+            assertEquals(pixels[135, 74].red, pixels[164, 105].red, absoluteTolerance = 0.02f)
+            assertEquals(pixels[164, 74].red, pixels[135, 105].red, absoluteTolerance = 0.02f)
+        }
+    }
+
+    @Test
+    fun darkRoundButtonHighlightTapersWithTheCurve() {
+        val backdrop = Color(0xFF202020)
+        val pixels = renderGlass(
+            isDarkTheme = true,
+            surfaceSize = DpSize(44.dp, 44.dp),
+            density = Density(2.5f)
+        ) {
+            Box(Modifier.fillMaxSize().background(backdrop))
+        }
+
+        // The 110 px circle is centered at (150, 90). Sample across the rim at each angle.
+        val top = (35..38).maxOf { y -> pixels[150, y].compositeOver(backdrop).red }
+        val shoulder = (41..46).maxOf { y -> pixels[177, y].compositeOver(backdrop).red }
+        val side = (201..204).maxOf { x -> pixels[x, 90].compositeOver(backdrop).red }
+        assertTrue(
+            top > shoulder + 0.02f && shoulder > side + 0.02f,
+            "Expected the highlight to taper around the circle: $top, $shoulder, $side"
+        )
+    }
+
+    @Test
+    fun darkCircularRimFadesFromTheOuterEdgeIntoTheFace() {
+        for (scale in listOf(2f, 3f)) {
+            val pixels = renderGlass(
+                isDarkTheme = true,
+                surfaceSize = DpSize(44.dp, 44.dp),
+                density = Density(scale)
+            ) {
+                Box(Modifier.fillMaxSize().background(Color.Black))
+            }
+
+            val x = pixels.width / 2
+            val centerY = pixels.height / 2
+            val radius = (22 * scale).toInt()
+            val body = pixels[x, centerY].compositeOver(Color.Black).red
+            for (direction in listOf(1, -1)) {
+                val edgeY = if (direction > 0) centerY - radius else centerY + radius - 1
+
+                fun brightness(depth: Int) =
+                    pixels[x, edgeY + depth * direction].compositeOver(Color.Black).red
+
+                val outer = brightness(0)
+                val middle = brightness((0.8f * scale).toInt())
+                val inner = brightness((1.5f * scale).toInt())
                 assertTrue(
-                    midpoint > pixels[150, insideY].red + 0.025f && midpoint > side + 0.025f,
-                    "Expected a thin highlight on the edge at y=$edgeY, dark=$isDarkTheme"
+                    outer > middle + 0.025f && middle > inner + 0.025f,
+                    "Expected the inner edge to fade at density $scale: $outer, $middle, $inner"
                 )
-                for (x in listOf(95, 205)) {
-                    assertEquals(midpoint, pixels[x, edgeY].red, absoluteTolerance = 0.02f)
+                assertTrue(inner > body, "Expected a faint highlight inside the bright edge")
+                assertEquals(body, brightness((3 * scale).toInt()), absoluteTolerance = 2f / 255f)
+            }
+        }
+    }
+
+    @Test
+    fun darkCircularRimHasNoThickSpotAtEitherPole() {
+        val pixels = renderGlass(
+            isDarkTheme = true,
+            surfaceSize = DpSize(44.dp, 44.dp),
+            density = Density(3f)
+        ) {
+            Box(Modifier.fillMaxSize().background(Color.Black))
+        }
+        val body = pixels[150, 90].compositeOver(Color.Black).red
+        // Integrate across the whole stroke so pixel alignment cannot hide a thicker band.
+        for ((edge, direction) in listOf(24 to 1, 155 to -1)) {
+            fun rimLight(columns: IntRange): Float = columns.map { x ->
+                (0..8).sumOf { depth ->
+                    val color = pixels[x, edge + direction * depth].compositeOver(Color.Black)
+                    (color.red - body).coerceAtLeast(0f).toDouble()
                 }
+            }.average().toFloat()
+
+            val pole = rimLight(145..154)
+            for (shoulder in listOf(rimLight(133..138), rimLight(161..166))) {
+                assertTrue(shoulder > 0.15f, "Missing circular highlight at y=$edge")
+                assertEquals(shoulder, pole, absoluteTolerance = shoulder * 0.15f)
+            }
+        }
+    }
+
+    @Test
+    fun resizingGlassRestoresTheRimOfEachShape() {
+        val circle = DpSize(44.dp, 44.dp)
+        val pill = DpSize(88.dp, 44.dp)
+        val surface = mutableStateOf(circle)
+        val density = Density(3f)
+        val backdrop: @Composable () -> Unit = {
+            Box(Modifier.fillMaxSize().background(Color.Black))
+        }
+        val references = listOf(circle, pill).associateWith { size ->
+            renderGlass(true, surfaceSize = size, density = density, backdrop = backdrop)
+        }
+        glassScene(
+            isDarkTheme = true,
+            sceneSize = IntSize(SCENE_WIDTH, SCENE_HEIGHT),
+            density = density,
+            effect = GlassEffect.Regular(),
+            surfaceSize = { surface.value },
+            backdrop = backdrop
+        ).use { scene ->
+            var time = 0L
+            for (size in listOf(circle, pill, circle)) {
+                surface.value = size
+                repeat(3) {
+                    scene.render(time).close()
+                    time += 16_666_667L
+                }
+                val pixels = scene.pixelsAt(time)
+                val expected = references.getValue(size)
+                for (x in 130..169) {
+                    for (y in 23..32) assertEquals(expected[x, y], pixels[x, y])
+                }
+            }
+        }
+    }
+
+    @Test
+    fun compactGlassUsesTheSameSoftOuterShadowAsLargerSurfaces() {
+        val pixels = renderGlass(isDarkTheme = true, surfaceSize = DpSize(44.dp, 44.dp)) {
+            Box(Modifier.fillMaxSize().background(Color.White))
+        }
+
+        // The button occupies y=68..111. Neither edge should have a pronounced dark lip.
+        val above = pixels[150, 66].red
+        val below = pixels[150, 113].red
+        assertTrue(above > 0.9f && below > 0.9f)
+        assertEquals(above, below, absoluteTolerance = 0.025f)
+    }
+
+    @Test
+    fun lightGlassCapsuleKeepsItsCenteredHighlights() {
+        val pixels = renderGlass(isDarkTheme = false, surfaceSize = DpSize(192.dp, 52.dp)) {
+            Box(Modifier.fillMaxSize().background(Color(0xFF1C212D)))
+        }
+
+        val side = maxOf(pixels[54, 90].red, pixels[245, 90].red)
+        for ((edgeY, insideY) in listOf(64 to 67, 115 to 112)) {
+            val midpoint = pixels[150, edgeY].red
+            assertTrue(midpoint > pixels[150, insideY].red + 0.025f && midpoint > side + 0.025f)
+            val left = pixels[95, edgeY].red
+            val right = pixels[204, edgeY].red
+            assertEquals(left, right, absoluteTolerance = 0.02f)
+            assertTrue(midpoint > left + 0.025f)
+        }
+    }
+
+    @Test
+    fun darkGlassCapsuleKeepsBothStraightEdgesEvenAndThin() {
+        for (backdrop in listOf(Color(0xFF101010), Color(0xFF202020), Color(0xFF404040))) {
+            val pixels = renderGlass(
+                isDarkTheme = true,
+                surfaceSize = DpSize(164.dp, 52.dp),
+                sceneSize = IntSize(500, 180),
+                density = Density(2.5f)
+            ) {
+                Box(Modifier.fillMaxSize().background(backdrop))
+            }
+
+            val body = pixels[250, 90].compositeOver(backdrop).red
+            for ((edgeY, inward) in listOf(25 to 1, 154 to -1)) {
+                val edge = (170..330).map { x ->
+                    (0..2).maxOf { depth ->
+                        pixels[x, edgeY + depth * inward].compositeOver(backdrop).red
+                    }
+                }
+                assertTrue(
+                    edge.max() - edge.min() <= 4f / 255f,
+                    "Uneven rim at y=$edgeY on $backdrop"
+                )
+                assertTrue(edge.min() > body + 0.05f, "Missing rim at y=$edgeY on $backdrop")
+                val inside = pixels[250, edgeY + 4 * inward].compositeOver(backdrop).red
+                assertEquals(body, inside, absoluteTolerance = 4f / 255f)
             }
         }
     }
@@ -216,7 +410,7 @@ class GlassRenderingTest {
             for ((edgeY, insideY) in listOf(42 to 43, 137 to 136)) {
                 val lift = pixels[centerX, edgeY].red - body
                 assertTrue(
-                    lift in 0.025f..0.16f,
+                    lift in 0.025f..0.25f,
                     "Expected a subtle visible rim at y=$edgeY, dark=$isDarkTheme, lift=$lift"
                 )
                 assertTrue(
@@ -469,7 +663,17 @@ class GlassRenderingTest {
         density: Density = Density(1f),
         effect: GlassEffect = GlassEffect.Regular(),
         backdrop: @Composable () -> Unit
-    ): PixelMap =
+    ): PixelMap = glassScene(isDarkTheme, sceneSize, density, effect, { surfaceSize }, backdrop)
+        .renderPixels()
+
+    private fun glassScene(
+        isDarkTheme: Boolean,
+        sceneSize: IntSize,
+        density: Density,
+        effect: GlassEffect,
+        surfaceSize: () -> DpSize,
+        backdrop: @Composable () -> Unit
+    ): ImageComposeScene =
         ImageComposeScene(
             width = sceneSize.width,
             height = sceneSize.height,
@@ -493,12 +697,12 @@ class GlassRenderingTest {
                     Box(
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .size(surfaceSize)
+                            .size(surfaceSize())
                             .glass(source)
                     )
                 }
             }
-        }.renderPixels()
+        }
 
     private fun ImageComposeScene.renderPixels(): PixelMap = use { scene ->
         repeat(4) { frame -> scene.render((frame + 1) * 16_666_667L).close() }
