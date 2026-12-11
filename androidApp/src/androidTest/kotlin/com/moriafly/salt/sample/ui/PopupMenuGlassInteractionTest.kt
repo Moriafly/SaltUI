@@ -135,6 +135,49 @@ class PopupMenuGlassInteractionTest {
     }
 
     @Test
+    fun glassMenuDismissesOutsideItsRoundedCornerAndAcceptsAnInsideTap() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val device = UiDevice.getInstance(instrumentation)
+        val density = instrumentation.targetContext.resources.displayMetrics.density
+        val opener = By.text("Glass dropdown")
+        val first = By.desc("Choose very low")
+
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { it.setContent { GlassDropdown() } }
+
+            fun openFirstRow(): Rect {
+                val trigger = device.wait(Until.findObject(opener), 5_000)
+                    ?: error("Dropdown opener did not appear")
+                trigger.click()
+                device.wait(Until.hasObject(first), 5_000)
+                device.waitForIdle()
+                return requireNotNull(device.findObject(first)).visibleBounds
+            }
+
+            // The panel extends 6 dp beyond the row. Its rectangular corner lies outside the glass.
+            val row = openFirstRow()
+            val padding = (6f * density).toInt()
+            device.click(row.left - padding + 1, row.top - padding + 1)
+            assertTrue("Outside tap should dismiss", device.wait(Until.gone(first), 5_000))
+            assertTrue(
+                "Outside tap must not select",
+                device.hasObject(By.textContains("Low selected"))
+            )
+
+            val reopened = openFirstRow()
+            // A tap just inside the top edge falls in panel padding and keeps the menu open.
+            device.click(reopened.centerX(), reopened.top - padding + 1)
+            device.waitForIdle()
+            assertTrue("Panel edge should not dismiss", device.hasObject(first))
+            device.click(reopened.centerX(), reopened.centerY())
+            assertTrue(
+                "Inside tap should select the row",
+                device.wait(Until.hasObject(By.textContains("Very low selected")), 5_000)
+            )
+        }
+    }
+
+    @Test
     fun dropdownFollowsVerticalDragsAndSelectsOnRelease() {
         assumeTrue(Build.VERSION.SDK_INT >= 33)
         val instrumentation = InstrumentationRegistry.getInstrumentation()

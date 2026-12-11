@@ -67,10 +67,10 @@ object PopupMenuDefaults {
             glassEffect = glassEffect,
             containerColor = containerColor
         ),
-        borderColor: Color = if (SaltTheme.configs.isDarkTheme) {
-            Color.White.copy(alpha = 0.16f)
-        } else {
-            SaltTheme.colors.stroke
+        borderColor: Color = when {
+            SaltTheme.configs.isDarkTheme -> Color.White.copy(alpha = 0.16f)
+            glassEffect is GlassEffect.Regular -> Color.Transparent
+            else -> SaltTheme.colors.stroke
         },
         backdropColor: Color = defaultBackdropColor(
             glassEffect = glassEffect,

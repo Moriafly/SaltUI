@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -50,14 +51,14 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathHitTester
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -69,6 +70,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
@@ -83,7 +85,6 @@ import androidx.compose.ui.window.PopupProperties
 import com.moriafly.salt.core.os.OS
 import com.moriafly.salt.ui.SaltTheme
 import com.moriafly.salt.ui.UnstableSaltUiApi
-import com.moriafly.salt.ui.internal.SmoothRoundedRectangleShape
 import com.moriafly.salt.ui.material.GlassEffect
 import com.moriafly.salt.ui.material.GlassInteractionState
 import com.moriafly.salt.ui.material.GlassShadow
@@ -97,6 +98,7 @@ import com.moriafly.salt.ui.material.rememberGlassInteractionState
 import com.moriafly.salt.ui.rememberScrollState
 import com.moriafly.salt.ui.thenIf
 import com.moriafly.salt.ui.verticalScroll
+import dev.chrisbanes.haze.glass.ContinuousRoundedCornerShape
 import kotlin.math.roundToInt
 
 @OptIn(UnstableSaltUiApi::class)
@@ -361,18 +363,25 @@ private fun MenuSurface(
     } else {
         null
     }
-    val shape = if (desktop) {
-        DesktopMenuShape
-    } else {
-        val menuRadius = mobileMenuCornerRadius()
-        remember(menuRadius) { SmoothRoundedRectangleShape(menuRadius) }
-    }
     val glassInteraction = if (backdrop != null && style.glassEffect !is GlassEffect.Solid) {
         rememberGlassInteractionState()
     } else {
         null
     }
     val sampledMotion = motion?.takeIf { glassInteraction != null && OS.isAndroid() }
+    val shape = if (desktop) {
+        DesktopMenuShape
+    } else {
+        val menuRadius = mobileMenuCornerRadius()
+        val panelShortSide = if (sampledMotion != null) placement()?.shortSide ?: 0 else 0
+        remember(menuRadius, panelShortSide) {
+            if (panelShortSide > 0) {
+                ContinuousRoundedCornerShape(MenuCornerSize(menuRadius, panelShortSide))
+            } else {
+                ContinuousRoundedCornerShape(menuRadius)
+            }
+        }
+    }
     val dropdownDrag = if (dropdownSlideSelection && !desktop) {
         remember { MenuDragSelection<DropdownMenuItem>() }
     } else {
@@ -463,7 +472,7 @@ private fun MenuSurface(
 @OptIn(UnstableSaltUiApi::class)
 @Composable
 private fun BoxScope.MenuSurfaceBackdrop(
-    shape: SmoothRoundedRectangleShape,
+    shape: ContinuousRoundedCornerShape,
     style: PopupMenuStyle,
     backdrop: PopupBackdrop?,
     dark: Boolean,
@@ -616,11 +625,7 @@ private fun Modifier.menuSurfaceInput(
             } else {
                 motion.hitPoint(down.position, panelSize, MobileMenuTravel.toPx())
             }
-            val inside = point?.let {
-                val outline = shape.createOutline(panelSize, direction, this)
-                val path = Path().apply { addOutline(outline) }
-                it in PathHitTester(path)
-            } == true
+            val inside = point != null && point in shape.createOutline(panelSize, direction, this)
             if (!inside) {
                 down.consume()
                 currentDismiss?.invoke()
@@ -642,6 +647,16 @@ private fun Modifier.menuSurfaceInput(
                     }
                 }
         }
+}
+
+private operator fun Outline.contains(point: Offset): Boolean = when (this) {
+    is Outline.Rectangle -> point in rect
+    is Outline.Rounded -> point in roundRect
+    is Outline.Generic -> {
+        // Test the filled contour, including its implicit closing edge, as Compose does for clips.
+        val touch = Path().apply { addRect(Rect(center = point, radius = 0.005f)) }
+        !(path and touch).isEmpty
+    }
 }
 
 @OptIn(UnstableSaltUiApi::class)
@@ -787,7 +802,7 @@ private class MenuPanelMotion(
 }
 
 internal val DesktopMenuContentPadding = 4.dp
-private val DesktopMenuShape = SmoothRoundedRectangleShape(10.dp)
+private val DesktopMenuShape = ContinuousRoundedCornerShape(10.dp)
 private val MobileMenuTravel = 4.dp
 private val MenuShadowGutter = 12.dp
 private val MenuDragLimit = 3.dp
@@ -860,7 +875,17 @@ private fun menuPosition(
 
 private fun menuScale(progress: Float): Float = 0.91f + 0.09f * progress
 
+// The sampled layer is measured at its animated size; the other layers scale after drawing.
+private data class MenuCornerSize(
+    val radius: Dp,
+    val panelShortSide: Int
+) : CornerSize {
+    override fun toPx(shapeSize: Size, density: Density): Float =
+        with(density) { radius.toPx() } * (shapeSize.minDimension / panelShortSide)
+}
+
 private data class MenuPlacement(
+    val shortSide: Int,
     val pivot: Offset,
     val approach: Offset
 ) {
@@ -868,6 +893,7 @@ private data class MenuPlacement(
 
     companion object {
         fun resolve(anchor: IntRect, menu: IntRect): MenuPlacement = MenuPlacement(
+            shortSide = minOf(menu.width, menu.height),
             pivot = Offset(
                 axisPivot(anchor.left, anchor.right, menu.left, menu.right),
                 axisPivot(anchor.top, anchor.bottom, menu.top, menu.bottom)

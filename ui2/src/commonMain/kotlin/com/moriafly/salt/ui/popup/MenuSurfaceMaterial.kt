@@ -19,7 +19,6 @@ package com.moriafly.salt.ui.popup
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -34,7 +33,6 @@ import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.moriafly.salt.ui.UnstableSaltUiApi
-import com.moriafly.salt.ui.internal.SmoothRoundedRectangleShape
 import com.moriafly.salt.ui.material.GlassEffect
 import com.moriafly.salt.ui.material.GlassStyles
 import com.moriafly.salt.ui.material.glassRimHighlight
@@ -43,6 +41,7 @@ import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.HazeColorEffect
 import dev.chrisbanes.haze.blur.hazeBlur
+import dev.chrisbanes.haze.glass.ContinuousRoundedCornerShape
 import dev.chrisbanes.haze.glass.OpticalSizeValue
 import dev.chrisbanes.haze.glass.hazeGlass
 
@@ -71,7 +70,7 @@ internal fun menuGlassFeedbackColor(maxLuminance: Float): Color {
 @OptIn(UnstableSaltUiApi::class)
 @Composable
 internal fun Modifier.menuMaterial(
-    shape: SmoothRoundedRectangleShape,
+    shape: ContinuousRoundedCornerShape,
     style: PopupMenuStyle,
     backdrop: PopupBackdrop?,
     isDarkTheme: Boolean,
@@ -118,7 +117,7 @@ internal fun Modifier.menuMaterial(
             input = backdrop.input,
             backdropColor = backdropColor,
             tintColor = tintColor,
-            cornerRadius = shape.radius,
+            shape = shape,
             isDarkTheme = isDarkTheme,
             isTransparent = effect == GlassEffect.Transparent,
             diffuseBackdrop = maxGlassLuminance != null
@@ -126,9 +125,8 @@ internal fun Modifier.menuMaterial(
     }
 }
 
-private fun Modifier.menuEdge(shape: Shape, color: Color): Modifier = thenIf(color.isSpecified) {
-    border(Dp.Hairline, color, shape)
-}
+private fun Modifier.menuEdge(shape: Shape, color: Color): Modifier =
+    thenIf(color.isSpecified && color.alpha > 0f) { border(Dp.Hairline, color, shape) }
 
 @Composable
 private fun Modifier.menuBlur(
@@ -155,13 +153,13 @@ private fun Modifier.menuGlass(
     input: HazeInput.Sources,
     backdropColor: Color,
     tintColor: Color,
-    cornerRadius: Dp,
+    shape: ContinuousRoundedCornerShape,
     isDarkTheme: Boolean,
     isTransparent: Boolean,
     diffuseBackdrop: Boolean
 ): Modifier {
     val style = remember(
-        cornerRadius,
+        shape,
         isDarkTheme,
         backdropColor,
         tintColor,
@@ -174,8 +172,9 @@ private fun Modifier.menuGlass(
             GlassStyles.regular(isDarkTheme)
         }
         base.then {
-            // The optical mask is round-rect; the popup still clips to its smooth outline.
-            shape(RoundedCornerShape(cornerRadius))
+            shape(shape)
+            // The menu border already follows the caller's selected colour.
+            edgeOutline(color = Color.Transparent, width = 0.dp)
             tint(tintColor)
             if (diffuseBackdrop) {
                 optics { copy(blurRadius = OpticalSizeValue.Fixed(8.dp)) }

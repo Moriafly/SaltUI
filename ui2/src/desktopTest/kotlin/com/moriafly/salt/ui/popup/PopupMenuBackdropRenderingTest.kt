@@ -97,6 +97,69 @@ class PopupMenuBackdropRenderingTest {
     }
 
     @Test
+    fun lightRegularMenuSeparatesFromBrightBackgroundsWithoutADarkStroke() {
+        for (backdrop in listOf(Color.White, Color(0xFFF2F2F2))) {
+            val pixels = renderMenu(dark = false, backgroundColor = backdrop) {
+                Box(Modifier.fillMaxSize().background(backdrop))
+            }
+
+            for (y in 93..180) {
+                for (x in 73..295) {
+                    assertTrue(
+                        pixels[x, y].red >= backdrop.red - 0.06f,
+                        "Dark menu edge at ($x, $y) on $backdrop"
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun lightRegularMenuHonorsAnExplicitBorder() {
+        val style = translucentStyle(GlassEffect.Regular()).copy(borderColor = Color.Red)
+        val pixels = renderMenu(style = style, backgroundColor = Color.White) {
+            Box(Modifier.fillMaxSize().background(Color.White))
+        }
+
+        val border = pixels[80, 132]
+        assertTrue(border.red > border.green + 0.5f)
+        assertEquals(Color.White, pixels[165, 132])
+    }
+
+    @Test
+    fun darkRegularMenuKeepsItsStraightRimVisibleAndEven() {
+        val backdrop = Color(0xFF202020)
+        val pixels = renderMenu(dark = true, backgroundColor = backdrop) {
+            Box(Modifier.fillMaxSize().background(backdrop))
+        }
+
+        val body = pixels[184, 136].red
+        for (y in listOf(100, 171)) {
+            val edge = (136..232).map { x -> pixels[x, y].red }
+            assertTrue(edge.max() - edge.min() <= 4f / 255f, "Uneven menu rim at y=$y")
+            assertTrue(edge.min() > body + 0.05f)
+        }
+    }
+
+    @Test
+    fun regularMenuKeepsOppositeCornersBalancedAndTheExteriorClear() {
+        val backdrop = Color(0xFF323544)
+        for (dark in listOf(false, true)) {
+            val pixels = renderMenu(dark = dark) {
+                Box(Modifier.fillMaxSize().background(backdrop))
+            }
+
+            // The 208 x 72 panel starts at (80, 100). Compare opposite points on its curve.
+            val upperLeft = pixels[83, 103].red
+            val lowerRight = pixels[284, 168].red
+            assertEquals(upperLeft, lowerRight, absoluteTolerance = 0.02f)
+            assertEquals(upperLeft, pixels[284, 103].red, absoluteTolerance = 0.02f)
+            assertEquals(backdrop.red, pixels[80, 100].red, absoluteTolerance = 0.02f)
+            assertEquals(pixels[165, 132].red, pixels[86, 106].red, absoluteTolerance = 0.015f)
+        }
+    }
+
+    @Test
     fun transparentMenuKeepsItsRimWithoutABackdropSource() {
         val background = Color(0xFF1C212D)
         val style = translucentStyle(GlassEffect.Transparent).copy(
