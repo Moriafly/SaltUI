@@ -738,7 +738,9 @@ fun Modifier.glassSource(source: GlassSource): Modifier = glassSource(
  * @param sourceKeys Keys of the layers to sample and clip. Selection ignores key order and skips
  * layers that contain this surface. An empty set selects no layers. Null uses automatic selection.
  * @param consumeDrag Whether to claim a drag that starts on this surface once the pointer moves
- * past gesture slop. The glass keeps tracking that pointer until release or cancellation.
+ * past gesture slop. Defaults to true so floating controls keep their press feedback when a
+ * drag leaves their bounds. Pass false for surfaces that should yield to scrolling or another
+ * gesture handler.
  * @param shadow Drop shadow preset drawn outside the glass shape. Defaults to [GlassShadow.Medium].
  */
 @UnstableSaltUiApi
@@ -749,7 +751,7 @@ fun Modifier.glass(
     effect: GlassEffect = SaltTheme.glassEffect,
     interactionState: GlassInteractionState = rememberGlassInteractionState(),
     sourceKeys: Set<Any>? = null,
-    consumeDrag: Boolean = false,
+    consumeDrag: Boolean = true,
     shadow: GlassShadow = GlassShadow.Medium
 ): Modifier = this
     .glassPointerInput(
