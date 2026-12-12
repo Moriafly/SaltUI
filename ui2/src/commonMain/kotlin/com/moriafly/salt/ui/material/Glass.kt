@@ -740,6 +740,7 @@ fun Modifier.glassSource(source: GlassSource): Modifier = glassSource(
  * @param consumeDrag Whether to claim a drag that starts on this surface once the pointer moves
  * past gesture slop. The glass keeps tracking that pointer until release or cancellation.
  * @param shadow Drop shadow preset drawn outside the glass shape. Defaults to [GlassShadow.Medium].
+ * @param refreshPolicy Controls background refresh independently of [effect]. Solid fills ignore it.
  */
 @UnstableSaltUiApi
 @Composable
@@ -750,7 +751,8 @@ fun Modifier.glass(
     interactionState: GlassInteractionState = rememberGlassInteractionState(),
     sourceKeys: Set<Any>? = null,
     consumeDrag: Boolean = false,
-    shadow: GlassShadow = GlassShadow.Medium
+    shadow: GlassShadow = GlassShadow.Medium,
+    refreshPolicy: GlassRefreshPolicy = GlassRefreshPolicy.Realtime
 ): Modifier = this
     .glassPointerInput(
         interaction = interactionState,
@@ -771,6 +773,7 @@ fun Modifier.glass(
         sourceKeys = sourceKeys,
         shape = shape,
         effect = effect,
+        refreshPolicy = refreshPolicy,
         interactionState = interactionState
     )
     // Undo the material transform for the content's hit testing.
@@ -784,6 +787,28 @@ fun Modifier.glass(
     }
     // Reapply the transform to content drawing without changing its hit region.
     .drawGlassInteraction(interactionState)
+
+@Deprecated("Binary compatibility before glass refresh policies", level = DeprecationLevel.HIDDEN)
+@UnstableSaltUiApi
+@Composable
+fun Modifier.glass(
+    source: GlassSource,
+    shape: RoundedCornerShape = CircleShape,
+    effect: GlassEffect = SaltTheme.glassEffect,
+    interactionState: GlassInteractionState = rememberGlassInteractionState(),
+    sourceKeys: Set<Any>? = null,
+    consumeDrag: Boolean = false,
+    shadow: GlassShadow = GlassShadow.Medium
+): Modifier = glass(
+    source = source,
+    shape = shape,
+    effect = effect,
+    interactionState = interactionState,
+    sourceKeys = sourceKeys,
+    consumeDrag = consumeDrag,
+    shadow = shadow,
+    refreshPolicy = GlassRefreshPolicy.Realtime
+)
 
 @Deprecated("Binary compatibility before glass shadows", level = DeprecationLevel.HIDDEN)
 @UnstableSaltUiApi
@@ -846,6 +871,7 @@ private fun Modifier.glassMaterial(
     sourceKeys: Set<Any>?,
     shape: RoundedCornerShape,
     effect: GlassEffect,
+    refreshPolicy: GlassRefreshPolicy,
     interactionState: GlassInteractionState
 ): Modifier {
     val isDarkTheme = SaltTheme.configs.isDarkTheme
@@ -891,10 +917,14 @@ private fun Modifier.glassMaterial(
                     then(selection.trackAncestors())
                         .then(selection.cutout(shape))
                         .clip(shape)
-                        .hazeBlur(
-                            input = selection.input,
+                        .sampleGlass(
+                            refreshPolicy = refreshPolicy,
+                            selection = selection,
+                            shape = shape,
                             style = style
-                        )
+                        ) {
+                            hazeBlur(input = selection.input, style = style)
+                        }
                         // Cover both sampled and uncovered pixels with the same tint.
                         .background(backdropColor)
                 }
@@ -926,6 +956,7 @@ private fun Modifier.glassMaterial(
                 val surface = if (rim == null) this else darkGlassRim(rim)
                 surface.refractiveGlass(
                     selection = selection,
+                    refreshPolicy = refreshPolicy,
                     shape = shape,
                     glassStyle = glassStyle,
                     isBackgroundFullyTransparent = backgroundColor.alpha == 0f,
@@ -942,6 +973,7 @@ private fun Modifier.glassMaterial(
                 }
                 refractiveGlass(
                     selection = selection,
+                    refreshPolicy = refreshPolicy,
                     shape = shape,
                     glassStyle = glassStyle,
                     isBackgroundFullyTransparent = true,
@@ -957,6 +989,7 @@ private fun Modifier.glassMaterial(
 @Composable
 private fun Modifier.refractiveGlass(
     selection: GlassSource.Selection,
+    refreshPolicy: GlassRefreshPolicy,
     shape: RoundedCornerShape,
     glassStyle: GlassStyle,
     isBackgroundFullyTransparent: Boolean,
@@ -974,7 +1007,14 @@ private fun Modifier.refractiveGlass(
             then(selection.cutout(shape))
         }
         // Inherit Haze's performance mode; full resolution can cost more to render.
-        .hazeGlass(input = selection.input, style = glassStyle)
+        .sampleGlass(
+            refreshPolicy = refreshPolicy,
+            selection = selection,
+            shape = shape,
+            style = glassStyle
+        ) {
+            hazeGlass(input = selection.input, style = glassStyle)
+        }
         .glassInteractionLight(
             interaction = interactionState,
             shape = shape,
