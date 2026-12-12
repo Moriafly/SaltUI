@@ -742,6 +742,7 @@ fun Modifier.glassSource(source: GlassSource): Modifier = glassSource(
  * drag leaves their bounds. Pass false for surfaces that should yield to scrolling or another
  * gesture handler.
  * @param shadow Drop shadow preset drawn outside the glass shape. Defaults to [GlassShadow.Medium].
+ * Use [GlassShadow.None] to skip the shadow.
  */
 @UnstableSaltUiApi
 @Composable

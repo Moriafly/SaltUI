@@ -36,10 +36,15 @@ import com.moriafly.salt.ui.SaltTheme
 import com.moriafly.salt.ui.UnstableSaltUiApi
 
 /**
- * Preset strengths for the drop shadow drawn outside a glass surface.
+ * Drop shadow presets for glass surfaces.
  */
 @UnstableSaltUiApi
 enum class GlassShadow {
+    /**
+     * Draws the glass surface without an outer shadow.
+     */
+    None,
+
     /**
      * A faint shadow for glass surfaces that sit close to the background.
      */
@@ -62,6 +67,10 @@ internal fun Modifier.glassShadow(
     shape: Shape,
     shadow: GlassShadow
 ): Modifier {
+    if (shadow == GlassShadow.None) {
+        return this
+    }
+
     val desktop = OS.isDesktop()
     val dark = SaltTheme.configs.isDarkTheme
     val highOpacity = if (desktop) {
