@@ -132,7 +132,8 @@ private fun LibraryMenuExample() {
                 divider()
                 submenu(
                     text = { Text("Order") },
-                    leadingIcon = { MenuExampleIcon(Res.drawable.ic_nav_items) }
+                    leadingIcon = { MenuExampleIcon(Res.drawable.ic_nav_items) },
+                    sub = { Text(if (ascending) "Ascending" else "Descending") }
                 ) {
                     radioItem(
                         text = { Text("Ascending") },
