@@ -117,7 +117,6 @@ kotlin {
 
         androidMain.dependencies {
             implementation(libs.core.ktx)
-            implementation(libs.hiddenapibypass)
         }
 
         val commonMain by getting

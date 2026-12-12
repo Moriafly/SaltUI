@@ -1,5 +1,5 @@
 /*
- * Salt UI
+ * SaltUI
  * Copyright (C) 2026 Moriafly
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -32,6 +32,9 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
+import com.moriafly.salt.core.UnstableSaltCoreApi
+import com.moriafly.salt.core.device.AndroidBrand
+import com.moriafly.salt.core.device.AndroidDevice
 import kotlin.math.min
 
 @Composable
@@ -60,12 +63,22 @@ internal actual fun CompositionLocalAccessorScope.platformSaltAdaptiveWindow(): 
     )
 }
 
-private fun Context.deviceFormFactor(density: Float): DeviceFormFactor = when {
-    isAutomotive() -> DeviceFormFactor.Car
-    isFoldable() -> DeviceFormFactor.Foldable
-    // Window-specific resource qualifiers shrink in split-screen; device adaptation must not.
-    smallestDisplayWidthDp(density) >= 600f -> DeviceFormFactor.Tablet
-    else -> DeviceFormFactor.Phone
+@OptIn(UnstableSaltCoreApi::class)
+private fun Context.deviceFormFactor(density: Float): DeviceFormFactor {
+    val device = AndroidDevice.current
+    val isVivoDevice = device.brand == AndroidBrand.Vivo || device.brand == AndroidBrand.IQOO
+
+    return when {
+        isAutomotive() -> DeviceFormFactor.Car
+        isVivoDevice && VivoDeviceFormFactor.current != null -> VivoDeviceFormFactor.current
+        else ->
+            when {
+                isFoldable() -> DeviceFormFactor.Foldable
+                // The display's short side stays stable when the app enters split-screen.
+                smallestDisplayWidthDp(density) >= 600f -> DeviceFormFactor.Tablet
+                else -> DeviceFormFactor.Phone
+            }
+    }
 }
 
 private fun Context.smallestDisplayWidthDp(density: Float): Float {
