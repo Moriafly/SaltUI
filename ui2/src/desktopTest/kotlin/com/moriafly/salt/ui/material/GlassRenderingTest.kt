@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -403,6 +404,59 @@ class GlassRenderingTest {
         val below = pixels[150, 113].red
         assertTrue(above > 0.9f && below > 0.9f)
         assertEquals(above, below, absoluteTolerance = 0.025f)
+    }
+
+    @Test
+    fun outerShadowTracksShapeChangesAcrossRedrawsWithoutInteraction() {
+        val background = mutableStateOf(Color.White)
+        val shape = mutableStateOf(RoundedCornerShape(0.dp))
+        ImageComposeScene(
+            width = 120,
+            height = 120,
+            density = Density(1f),
+            coroutineContext = Dispatchers.Unconfined
+        ) {
+            SaltTheme(configs = SaltConfigs.default(isDarkTheme = true)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawBehind { drawRect(background.value) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(80.dp)
+                            .glassShadow(
+                                shape = shape.value,
+                                shadow = GlassShadow.High
+                            )
+                    )
+                }
+            }
+        }.use { scene ->
+            var time = 0L
+
+            fun frame(color: Color): PixelMap {
+                background.value = color
+                time += 16_666_667L
+                return scene.pixelsAt(time)
+            }
+
+            // Sample below the square's lower left corner, clear of the circle's shadow.
+            val corner = frame(Color.White)[20, 101]
+            assertTrue(corner.red < 1f)
+            repeat(2) {
+                val tinted = frame(Color.Yellow)
+                assertEquals(Color.Yellow, tinted[60, 60])
+                assertEquals(corner.red, tinted[20, 101].red)
+                assertEquals(corner, frame(Color.White)[20, 101])
+            }
+
+            shape.value = CircleShape
+            val circle = frame(Color.White)
+            assertEquals(Color.White, circle[20, 101])
+            assertTrue(circle[60, 101].red < 1f)
+        }
     }
 
     @Test

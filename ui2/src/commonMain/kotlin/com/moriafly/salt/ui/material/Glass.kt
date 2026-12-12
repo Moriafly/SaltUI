@@ -768,8 +768,7 @@ fun Modifier.glass(
     }
     .glassShadow(
         shape = shape,
-        shadow = shadow,
-        interactionState = interactionState
+        shadow = shadow
     )
     // The glass cutout, when needed, observes the material's transform here.
     .glassMaterial(

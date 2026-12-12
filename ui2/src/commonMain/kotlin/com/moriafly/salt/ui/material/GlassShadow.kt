@@ -60,8 +60,7 @@ enum class GlassShadow {
 @Composable
 internal fun Modifier.glassShadow(
     shape: Shape,
-    shadow: GlassShadow,
-    interactionState: GlassInteractionState? = null
+    shadow: GlassShadow
 ): Modifier {
     val desktop = OS.isDesktop()
     val dark = SaltTheme.configs.isDarkTheme
@@ -102,7 +101,7 @@ internal fun Modifier.glassShadow(
         }
 
         // Android already caches shadow renderers. Desktop rebuilds the mask on each draw.
-        if (!desktop || interactionState == null) {
+        if (!desktop) {
             return@drawWithCache onDrawBehind { drawOuterShadow() }
         }
 
@@ -111,14 +110,14 @@ internal fun Modifier.glassShadow(
             layer.record { drawOuterShadow() }
             layer
         }
-        var reuseShadow = false
+        // Static glass can draw twice during setup. Retain a layer only on further redraws.
+        var directDrawsRemaining = 2
         onDrawBehind {
-            if (reuseShadow) {
-                drawLayer(shadowLayer)
-            } else {
-                // Defer recording past the first animated frame, then keep it across presses.
-                reuseShadow = interactionState.isAnimating
+            if (directDrawsRemaining > 0) {
+                directDrawsRemaining--
                 drawOuterShadow()
+            } else {
+                drawLayer(shadowLayer)
             }
         }
     }
