@@ -23,7 +23,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -58,6 +60,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.moriafly.salt.ui.CardDefaults
 import com.moriafly.salt.ui.Icon
+import com.moriafly.salt.ui.ProvideContentColorTextStyle
 import com.moriafly.salt.ui.SaltTheme
 import com.moriafly.salt.ui.UnstableSaltUiApi
 import com.moriafly.salt.ui.enabledAlpha
@@ -124,7 +127,10 @@ internal fun MenuRow(
                 enabled = enabled,
                 onClick = onClick
             )
-            .padding(horizontal = if (desktop) 6.dp else 12.dp, vertical = 4.dp)
+            .padding(
+                horizontal = if (desktop) 6.dp else 12.dp,
+                vertical = if (desktop) 4.dp else 10.dp
+            )
             .enabledAlpha(enabled),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -199,10 +205,13 @@ private fun Modifier.menuRowActivation(
     )
 }
 
+internal val MenuLabelArrangement = Arrangement.spacedBy(2.dp)
+
 @Composable
 internal fun RowScope.MenuItemContent(
     text: @Composable () -> Unit,
     leadingIcon: (@Composable () -> Unit)?,
+    sub: (@Composable () -> Unit)?,
     trailingContent: (@Composable () -> Unit)?,
     reserveIconSpace: Boolean = leadingIcon != null
 ) {
@@ -216,7 +225,20 @@ internal fun RowScope.MenuItemContent(
         }
         Spacer(Modifier.width(8.dp))
     }
-    Box(Modifier.weight(1f)) { text() }
+
+    Column(
+        modifier = Modifier.weight(1f),
+        verticalArrangement = MenuLabelArrangement
+    ) {
+        Box { text() }
+        if (sub != null) {
+            ProvideContentColorTextStyle(
+                contentColor = SaltTheme.colors.subText,
+                textStyle = SaltTheme.textStyles.sub,
+                content = sub
+            )
+        }
+    }
 
     if (trailingContent != null) {
         Spacer(Modifier.width(8.dp))

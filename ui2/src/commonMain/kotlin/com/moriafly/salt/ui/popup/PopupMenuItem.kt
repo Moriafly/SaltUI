@@ -21,7 +21,6 @@
 package com.moriafly.salt.ui.popup
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
@@ -55,10 +54,10 @@ internal class DropdownMenuItem(
 internal val LocalDropdownDragSelection =
     staticCompositionLocalOf<MenuDragSelection<DropdownMenuItem>?> { null }
 
-private val MenuLabelArrangement = Arrangement.spacedBy(2.dp)
-
 /**
  * Displays an action in a [PopupMenu] or [com.moriafly.salt.ui.ItemDropdown].
+ * [sub] is an optional subtitle below [text] with the menu's secondary text style and color.
+ * When migrating positional calls, pass [trailingContent] by name. Its old position now holds [sub].
  */
 @UnstableSaltUiApi
 @Composable
@@ -67,6 +66,7 @@ fun PopupMenuItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     leadingIcon: (@Composable () -> Unit)? = null,
+    sub: (@Composable () -> Unit)? = null,
     trailingContent: (@Composable () -> Unit)? = null,
     enabled: Boolean = true
 ) {
@@ -78,9 +78,32 @@ fun PopupMenuItem(
         MenuItemContent(
             text = text,
             leadingIcon = leadingIcon,
+            sub = sub,
             trailingContent = trailingContent
         )
     }
+}
+
+@Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+@UnstableSaltUiApi
+@Composable
+fun PopupMenuItem(
+    text: @Composable () -> Unit,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    trailingContent: (@Composable () -> Unit)? = null,
+    enabled: Boolean = true
+) {
+    PopupMenuItem(
+        text = text,
+        onClick = onClick,
+        modifier = modifier,
+        leadingIcon = leadingIcon,
+        sub = null,
+        trailingContent = trailingContent,
+        enabled = enabled
+    )
 }
 
 // This overload keeps the original source and JVM signature for existing callers.

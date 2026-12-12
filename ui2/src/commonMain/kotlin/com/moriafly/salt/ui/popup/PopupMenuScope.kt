@@ -25,6 +25,11 @@ import com.moriafly.salt.ui.UnstableSaltUiApi
 /**
  * Declares the entries shown by [PopupActionMenu]. The menu uses this declaration
  * for keyboard navigation and touch slide selection.
+ *
+ * Use the optional `sub` slot for a subtitle below `text`. The menu provides the
+ * secondary text style and color, so each slot can contain a plain `Text`.
+ * When migrating positional calls, name `trailingContent` and `enabled` explicitly.
+ * The slot immediately after `leadingIcon` now holds `sub`.
  */
 @LayoutScopeMarker
 @UnstableSaltUiApi
@@ -37,6 +42,7 @@ sealed interface PopupMenuScope {
         onClick: () -> Unit,
         modifier: Modifier = Modifier,
         leadingIcon: (@Composable () -> Unit)? = null,
+        sub: (@Composable () -> Unit)? = null,
         trailingContent: (@Composable () -> Unit)? = null,
         enabled: Boolean = true,
         closeOnClick: Boolean = true
@@ -51,6 +57,7 @@ sealed interface PopupMenuScope {
         onClick: () -> Unit,
         modifier: Modifier = Modifier,
         leadingIcon: (@Composable () -> Unit)? = null,
+        sub: (@Composable () -> Unit)? = null,
         trailingContent: (@Composable () -> Unit)? = null,
         enabled: Boolean = true,
         closeOnClick: Boolean = true
@@ -65,6 +72,7 @@ sealed interface PopupMenuScope {
         onCheckedChange: (Boolean) -> Unit,
         modifier: Modifier = Modifier,
         leadingIcon: (@Composable () -> Unit)? = null,
+        sub: (@Composable () -> Unit)? = null,
         trailingContent: (@Composable () -> Unit)? = null,
         enabled: Boolean = true,
         closeOnClick: Boolean = true
@@ -74,14 +82,95 @@ sealed interface PopupMenuScope {
 
     /**
      * Opens a child menu when activated or hovered on desktop. On touch devices, [text] is
-     * also displayed as the title of the child page.
+     * also displayed as the title of the child page. [sub] appears only in the parent row.
      */
+    fun submenu(
+        text: @Composable () -> Unit,
+        modifier: Modifier = Modifier,
+        leadingIcon: (@Composable () -> Unit)? = null,
+        sub: (@Composable () -> Unit)? = null,
+        enabled: Boolean = true,
+        items: PopupMenuScope.() -> Unit
+    )
+
+    @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
     fun submenu(
         text: @Composable () -> Unit,
         modifier: Modifier = Modifier,
         leadingIcon: (@Composable () -> Unit)? = null,
         enabled: Boolean = true,
         items: PopupMenuScope.() -> Unit
+    ) = submenu(
+        text = text,
+        modifier = modifier,
+        leadingIcon = leadingIcon,
+        sub = null,
+        enabled = enabled,
+        items = items
+    )
+
+    @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+    fun item(
+        text: @Composable () -> Unit,
+        onClick: () -> Unit,
+        modifier: Modifier = Modifier,
+        leadingIcon: (@Composable () -> Unit)? = null,
+        trailingContent: (@Composable () -> Unit)? = null,
+        enabled: Boolean = true,
+        closeOnClick: Boolean = true
+    ) = item(
+        text = text,
+        onClick = onClick,
+        modifier = modifier,
+        leadingIcon = leadingIcon,
+        sub = null,
+        trailingContent = trailingContent,
+        enabled = enabled,
+        closeOnClick = closeOnClick
+    )
+
+    @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+    fun radioItem(
+        text: @Composable () -> Unit,
+        selected: Boolean,
+        onClick: () -> Unit,
+        modifier: Modifier = Modifier,
+        leadingIcon: (@Composable () -> Unit)? = null,
+        trailingContent: (@Composable () -> Unit)? = null,
+        enabled: Boolean = true,
+        closeOnClick: Boolean = true
+    ) = radioItem(
+        text = text,
+        selected = selected,
+        onClick = onClick,
+        modifier = modifier,
+        leadingIcon = leadingIcon,
+        sub = null,
+        trailingContent = trailingContent,
+        enabled = enabled,
+        closeOnClick = closeOnClick
+    )
+
+    @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+    fun toggleItem(
+        text: @Composable () -> Unit,
+        checked: Boolean,
+        onCheckedChange: (Boolean) -> Unit,
+        modifier: Modifier = Modifier,
+        leadingIcon: (@Composable () -> Unit)? = null,
+        trailingContent: (@Composable () -> Unit)? = null,
+        enabled: Boolean = true,
+        closeOnClick: Boolean = true
+    ) = toggleItem(
+        text = text,
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        modifier = modifier,
+        leadingIcon = leadingIcon,
+        sub = null,
+        trailingContent = trailingContent,
+        enabled = enabled,
+        closeOnClick = closeOnClick
     )
 }
 
@@ -93,6 +182,7 @@ internal sealed interface MenuEntry {
         val rowModifier: Modifier
         val text: @Composable () -> Unit
         val leadingIcon: (@Composable () -> Unit)?
+        val sub: (@Composable () -> Unit)?
     }
 
     class Action(
@@ -100,6 +190,7 @@ internal sealed interface MenuEntry {
         override val rowModifier: Modifier,
         override val text: @Composable () -> Unit,
         override val leadingIcon: (@Composable () -> Unit)?,
+        override val sub: (@Composable () -> Unit)?,
         val trailingContent: (@Composable () -> Unit)?,
         override val enabled: Boolean,
         val closeOnClick: Boolean,
@@ -111,6 +202,7 @@ internal sealed interface MenuEntry {
         override val rowModifier: Modifier,
         override val text: @Composable () -> Unit,
         override val leadingIcon: (@Composable () -> Unit)?,
+        override val sub: (@Composable () -> Unit)?,
         override val enabled: Boolean
     ) : Item
 
@@ -133,6 +225,7 @@ private class MenuEntryBuilder(
         onClick: () -> Unit,
         modifier: Modifier,
         leadingIcon: (@Composable () -> Unit)?,
+        sub: (@Composable () -> Unit)?,
         trailingContent: (@Composable () -> Unit)?,
         enabled: Boolean,
         closeOnClick: Boolean
@@ -142,6 +235,7 @@ private class MenuEntryBuilder(
             rowModifier = modifier,
             text = text,
             leadingIcon = leadingIcon,
+            sub = sub,
             trailingContent = trailingContent,
             enabled = enabled,
             closeOnClick = closeOnClick
@@ -154,6 +248,7 @@ private class MenuEntryBuilder(
         onClick: () -> Unit,
         modifier: Modifier,
         leadingIcon: (@Composable () -> Unit)?,
+        sub: (@Composable () -> Unit)?,
         trailingContent: (@Composable () -> Unit)?,
         enabled: Boolean,
         closeOnClick: Boolean
@@ -163,6 +258,7 @@ private class MenuEntryBuilder(
             rowModifier = modifier,
             text = text,
             leadingIcon = leadingIcon,
+            sub = sub,
             trailingContent = trailingContent,
             enabled = enabled,
             closeOnClick = closeOnClick,
@@ -176,6 +272,7 @@ private class MenuEntryBuilder(
         onCheckedChange: (Boolean) -> Unit,
         modifier: Modifier,
         leadingIcon: (@Composable () -> Unit)?,
+        sub: (@Composable () -> Unit)?,
         trailingContent: (@Composable () -> Unit)?,
         enabled: Boolean,
         closeOnClick: Boolean
@@ -185,6 +282,7 @@ private class MenuEntryBuilder(
             rowModifier = modifier,
             text = text,
             leadingIcon = leadingIcon,
+            sub = sub,
             trailingContent = trailingContent,
             enabled = enabled,
             closeOnClick = closeOnClick,
@@ -200,6 +298,7 @@ private class MenuEntryBuilder(
         text: @Composable () -> Unit,
         modifier: Modifier,
         leadingIcon: (@Composable () -> Unit)?,
+        sub: (@Composable () -> Unit)?,
         enabled: Boolean,
         items: PopupMenuScope.() -> Unit
     ) {
@@ -208,6 +307,7 @@ private class MenuEntryBuilder(
             rowModifier = modifier,
             text = text,
             leadingIcon = leadingIcon,
+            sub = sub,
             enabled = enabled
         )
     }

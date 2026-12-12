@@ -510,6 +510,7 @@ private fun RowScope.MenuEntryContent(
     MenuItemContent(
         text = entry.text,
         leadingIcon = entry.leadingIcon,
+        sub = entry.sub,
         trailingContent = trailingContent,
         reserveIconSpace = reserveIconSpace
     )
