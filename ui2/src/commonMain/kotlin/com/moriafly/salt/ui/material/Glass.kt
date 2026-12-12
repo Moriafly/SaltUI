@@ -766,7 +766,11 @@ fun Modifier.glass(
         translationX = interactionState.translation.x
         translationY = interactionState.translation.y
     }
-    .glassShadow(shape = shape, shadow = shadow)
+    .glassShadow(
+        shape = shape,
+        shadow = shadow,
+        interactionState = interactionState
+    )
     // The glass cutout, when needed, observes the material's transform here.
     .glassMaterial(
         source = source,

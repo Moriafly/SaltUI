@@ -25,9 +25,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.shadow.Shadow
-import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.moriafly.salt.core.os.OS
@@ -59,7 +60,8 @@ enum class GlassShadow {
 @Composable
 internal fun Modifier.glassShadow(
     shape: Shape,
-    shadow: GlassShadow
+    shadow: GlassShadow,
+    interactionState: GlassInteractionState? = null
 ): Modifier {
     val desktop = OS.isDesktop()
     val dark = SaltTheme.configs.isDarkTheme
@@ -68,7 +70,6 @@ internal fun Modifier.glassShadow(
     } else {
         if (dark) 0.20f else 0.045f
     }
-    val shadowContext = LocalGraphicsContext.current.shadowContext
     return drawWithCache {
         val preset = when (shadow) {
             GlassShadow.Low -> Shadow(
@@ -89,10 +90,35 @@ internal fun Modifier.glassShadow(
         val silhouette = Path().apply {
             addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache))
         }
-        val painter = shadowContext.createDropShadowPainter(shape = shape, shadow = preset)
-        onDrawBehind {
+        val painter = obtainShadowContext().createDropShadowPainter(
+            shape = shape,
+            shadow = preset
+        )
+
+        fun DrawScope.drawOuterShadow() {
             clipPath(silhouette, ClipOp.Difference) {
                 painter.apply { draw(size) }
+            }
+        }
+
+        // Android already caches shadow renderers. Desktop rebuilds the mask on each draw.
+        if (!desktop || interactionState == null) {
+            return@drawWithCache onDrawBehind { drawOuterShadow() }
+        }
+
+        val shadowLayer by lazy(LazyThreadSafetyMode.NONE) {
+            val layer = obtainGraphicsLayer()
+            layer.record { drawOuterShadow() }
+            layer
+        }
+        var reuseShadow = false
+        onDrawBehind {
+            if (reuseShadow) {
+                drawLayer(shadowLayer)
+            } else {
+                // Defer recording past the first animated frame, then keep it across presses.
+                reuseShadow = interactionState.isAnimating
+                drawOuterShadow()
             }
         }
     }
