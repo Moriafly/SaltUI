@@ -120,12 +120,14 @@ internal class WindowsSaltWindowStyler(
                         attribute = DwmWindowAttribute.DWMWA_SYSTEMBACKDROP_TYPE.value,
                         value = IntByReference(
                             when (type) {
-                                SaltWindowBackgroundType.None -> 1
                                 SaltWindowBackgroundType.Mica -> 2
                                 SaltWindowBackgroundType.Acrylic -> 3
                                 SaltWindowBackgroundType.MicaAlt -> 4
+                                SaltWindowBackgroundType.None,
                                 // Vibrancy is macOS-only; use no system backdrop on Windows.
-                                SaltWindowBackgroundType.Vibrancy -> 1
+                                SaltWindowBackgroundType.Vibrancy,
+                                // BackdropBlur is Linux-only; use no system backdrop on Windows.
+                                SaltWindowBackgroundType.BackdropBlur -> 1
                             }
                         ),
                         valueSize = 4
