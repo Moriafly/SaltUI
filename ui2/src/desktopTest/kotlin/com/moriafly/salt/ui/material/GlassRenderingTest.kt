@@ -31,12 +31,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -405,6 +407,108 @@ class GlassRenderingTest {
     }
 
     @Test
+    fun outerShadowTracksShapeChangesAcrossRedrawsWithoutInteraction() {
+        val background = mutableStateOf(Color.White)
+        val shape = mutableStateOf(RoundedCornerShape(0.dp))
+        ImageComposeScene(
+            width = 120,
+            height = 120,
+            density = Density(1f),
+            coroutineContext = Dispatchers.Unconfined
+        ) {
+            SaltTheme(configs = SaltConfigs.default(isDarkTheme = true)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawBehind { drawRect(background.value) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(80.dp)
+                            .glassShadow(
+                                shape = shape.value,
+                                shadow = GlassShadow.High
+                            )
+                    )
+                }
+            }
+        }.use { scene ->
+            var time = 0L
+
+            fun frame(color: Color): PixelMap {
+                background.value = color
+                time += 16_666_667L
+                return scene.pixelsAt(time)
+            }
+
+            // Sample below the square's lower left corner, clear of the circle's shadow.
+            val corner = frame(Color.White)[20, 101]
+            assertTrue(corner.red < 1f)
+            repeat(2) {
+                val tinted = frame(Color.Yellow)
+                assertEquals(Color.Yellow, tinted[60, 60])
+                assertEquals(corner.red, tinted[20, 101].red)
+                assertEquals(corner, frame(Color.White)[20, 101])
+            }
+
+            shape.value = CircleShape
+            val circle = frame(Color.White)
+            assertEquals(Color.White, circle[20, 101])
+            assertTrue(circle[60, 101].red < 1f)
+        }
+    }
+
+    @Test
+    fun outerShadowFollowsTheGlassAfterRepeatedPressesAndResizing() {
+        val surface = mutableStateOf(DpSize(208.dp, 56.dp))
+        lateinit var interaction: GlassInteractionState
+        glassScene(
+            isDarkTheme = true,
+            sceneSize = IntSize(SCENE_WIDTH, SCENE_HEIGHT),
+            density = Density(1f),
+            effect = GlassEffect.Regular(),
+            surfaceSize = { surface.value },
+            onInteractionState = { interaction = it }
+        ) {
+            Box(Modifier.fillMaxSize().background(Color.White))
+        }.use { scene ->
+            var time = 0L
+
+            fun pixelsAfter(frames: Int): PixelMap {
+                repeat(frames - 1) {
+                    time += 16_666_667L
+                    scene.render(time).close()
+                }
+                time += 16_666_667L
+                return scene.pixelsAt(time)
+            }
+
+            // Just below the capsule's flat edge, outside the smaller circle's shadow.
+            val resting = pixelsAfter(4)[86, 119]
+            assertTrue(resting.red < 1f)
+            repeat(2) {
+                interaction.press(
+                    position = Offset(104f, 28f),
+                    size = IntSize(208, 56)
+                )
+                interaction.move(Offset(104f, -84f))
+                val raised = pixelsAfter(6)[86, 119].red
+                assertTrue(raised > resting.red && raised < 1f)
+
+                interaction.release()
+                assertTrue(pixelsAfter(2)[86, 119].red > resting.red)
+                assertEquals(resting, pixelsAfter(60)[86, 119])
+            }
+
+            surface.value = DpSize(56.dp, 56.dp)
+            val circle = pixelsAfter(4)
+            assertEquals(Color.White, circle[86, 119])
+            assertTrue(circle[150, 119].red < 1f)
+        }
+    }
+
+    @Test
     fun lightGlassCapsuleKeepsItsCenteredHighlights() {
         val pixels = renderGlass(isDarkTheme = false, surfaceSize = DpSize(192.dp, 52.dp)) {
             Box(Modifier.fillMaxSize().background(Color(0xFF1C212D)))
@@ -768,6 +872,7 @@ class GlassRenderingTest {
         effect: GlassEffect,
         surfaceSize: () -> DpSize,
         shape: RoundedCornerShape = CircleShape,
+        onInteractionState: ((GlassInteractionState) -> Unit)? = null,
         backdrop: @Composable () -> Unit
     ): ImageComposeScene =
         ImageComposeScene(
@@ -781,6 +886,10 @@ class GlassRenderingTest {
                 glassEffect = effect
             ) {
                 val source = rememberGlassSource()
+                val interactionState = rememberGlassInteractionState()
+                if (onInteractionState != null) {
+                    SideEffect { onInteractionState(interactionState) }
+                }
                 Box(modifier = Modifier.fillMaxSize()) {
                     Box(
                         modifier = Modifier
@@ -794,7 +903,11 @@ class GlassRenderingTest {
                         modifier = Modifier
                             .align(Alignment.Center)
                             .size(surfaceSize())
-                            .glass(source, shape = shape)
+                            .glass(
+                                source = source,
+                                shape = shape,
+                                interactionState = interactionState
+                            )
                     )
                 }
             }
