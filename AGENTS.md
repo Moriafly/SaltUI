@@ -1,5 +1,6 @@
 # Project Instructions
 
+- Obtain explicit user approval before creating any Git branch, including branches created when adding a worktree.
 - Every commit message must include a concise title and a non-empty detailed body explaining what changed, why it changed, and relevant validation. Do not create title-only commits.
 - Public API additions, modifications, and removals must be made on a separate branch and merged through a pull request. Never commit or push public API changes directly to the main branch.
 - Every pull request that changes public APIs must include an explicit, itemized list of all public API additions, modifications, and removals in its description.
