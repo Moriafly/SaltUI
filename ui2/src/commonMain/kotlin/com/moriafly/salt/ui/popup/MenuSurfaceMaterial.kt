@@ -38,6 +38,7 @@ import com.moriafly.salt.ui.material.GlassStyles
 import com.moriafly.salt.ui.material.glassRimHighlight
 import com.moriafly.salt.ui.thenIf
 import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.HazePerformanceMode
 import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.HazeColorEffect
 import dev.chrisbanes.haze.blur.hazeBlur
@@ -144,7 +145,11 @@ private fun Modifier.menuBlur(
             alpha(1f)
         }
     }
-    return hazeBlur(input = input, style = style)
+    return hazeBlur(
+        input = input,
+        style = style,
+        performanceMode = HazePerformanceMode.Quality
+    )
 }
 
 @OptIn(UnstableSaltUiApi::class)
@@ -188,5 +193,9 @@ private fun Modifier.menuGlass(
             alpha(1f)
         }
     }
-    return hazeGlass(input = input, style = style)
+    return hazeGlass(
+        input = input,
+        style = style,
+        performanceMode = HazePerformanceMode.Quality
+    )
 }

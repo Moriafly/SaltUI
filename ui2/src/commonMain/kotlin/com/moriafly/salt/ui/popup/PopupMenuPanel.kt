@@ -99,6 +99,7 @@ import com.moriafly.salt.ui.rememberScrollState
 import com.moriafly.salt.ui.thenIf
 import com.moriafly.salt.ui.verticalScroll
 import dev.chrisbanes.haze.glass.ContinuousRoundedCornerShape
+import kotlin.math.round
 import kotlin.math.roundToInt
 
 @OptIn(UnstableSaltUiApi::class)
@@ -579,8 +580,9 @@ private fun Modifier.layoutMenuBackdrop(
                 maxTranslation = MenuDragLimit
             )
             val offset = openingOffset + (pressOffset + dragOffset) * openingScale
-            translationX = offset.x
-            translationY = offset.y
+            // Snap only the backdrop to whole pixels to keep sampled text steady during drags.
+            translationX = round(offset.x)
+            translationY = round(offset.y)
         }
     }
 }
