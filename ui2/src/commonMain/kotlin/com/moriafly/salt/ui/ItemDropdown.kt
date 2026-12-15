@@ -15,7 +15,8 @@
  * limitations under the License.
  */
 
-@file:Suppress("unused")
+// The hidden overloads still receive the original composable scope.
+@file:Suppress("unused", "DEPRECATION_ERROR")
 
 package com.moriafly.salt.ui
 
@@ -45,8 +46,11 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import com.moriafly.salt.core.os.OS
+import com.moriafly.salt.ui.popup.PopupActionMenu
+import com.moriafly.salt.ui.popup.PopupMenuAnchor
 import com.moriafly.salt.ui.popup.PopupMenuDefaults
 import com.moriafly.salt.ui.popup.PopupMenuPanel
+import com.moriafly.salt.ui.popup.PopupMenuRadioScope
 import com.moriafly.salt.ui.popup.PopupMenuStyle
 import com.moriafly.salt.ui.popup.PopupState
 import com.moriafly.salt.ui.popup.popupMenuAnchor
@@ -54,31 +58,12 @@ import com.moriafly.salt.ui.popup.rememberPopupMenuAnchor
 import com.moriafly.salt.ui.popup.rememberPopupState
 
 /**
- * A scope for the content of [ItemDropdown].
+ * A setting row that opens a single-choice menu.
  *
- * It inherits from [ColumnScope], allowing standard column-based arrangements,
- * and also provides direct access to the [PopupState].
- */
-@Stable
-interface ItemDropdownScope : ColumnScope {
-    /**
-     * The [PopupState] that controls the menu, allowing you to dismiss it from within the content.
-     */
-    val state: PopupState
-}
-
-private class ItemDropdownScopeImpl(
-    override val state: PopupState,
-    private val columnScope: ColumnScope
-) : ItemDropdownScope,
-    ColumnScope by columnScope
-
-/**
- * A clickable list item that displays a label, a current value, and reveals a popup menu.
- *
- * This composable is structured as a row containing an optional leading icon,
- * a main text label with an optional subtitle, a value text on the end, and a dropdown arrow.
- * Clicking anywhere on the item will trigger the popup menu.
+ * Use [PopupMenuRadioScope.radioItem] for each choice. Derive [value] and the selected choice
+ * from the same state. The menu closes automatically before the choice's callback runs.
+ * Use [PopupActionMenu] for mixed actions and [com.moriafly.salt.ui.popup.PopupMenu] for
+ * custom composable content.
  *
  * @param text The primary text label for the item.
  * @param value The current value text displayed at the end of the item.
@@ -91,9 +76,7 @@ private class ItemDropdownScopeImpl(
  * @param iconColor Tint color for the icon. If `null`, the icon will be rendered with its
  * original colors.
  * @param sub Optional subtitle text displayed below the primary [text].
- * @param content The composable content to be displayed inside the popup menu. The lambda
- * receiver is an [ItemDropdownScope], which provides access to the [PopupState] and
- * inherits from [ColumnScope].
+ * @param items The choices available for this setting.
  */
 @UnstableSaltUiApi
 @Composable
@@ -107,7 +90,7 @@ fun ItemDropdown(
     iconPaddingValues: PaddingValues = PaddingValues(0.dp),
     iconColor: Color? = SaltTheme.colors.text,
     sub: String? = null,
-    content: @Composable ItemDropdownScope.() -> Unit
+    items: PopupMenuRadioScope.() -> Unit
 ) {
     ItemDropdown(
         text = text,
@@ -120,12 +103,12 @@ fun ItemDropdown(
         iconPaddingValues = iconPaddingValues,
         iconColor = iconColor,
         sub = sub,
-        content = content
+        items = items
     )
 }
 
 /**
- * A setting row with a current value and a dropdown using the given [style].
+ * A single-choice setting row with a custom menu [style].
  */
 @UnstableSaltUiApi
 @Composable
@@ -140,7 +123,44 @@ fun ItemDropdown(
     iconPaddingValues: PaddingValues = PaddingValues(0.dp),
     iconColor: Color? = SaltTheme.colors.text,
     sub: String? = null,
-    content: @Composable ItemDropdownScope.() -> Unit
+    items: PopupMenuRadioScope.() -> Unit
+) {
+    ItemDropdownLayout(
+        text = text,
+        value = value,
+        modifier = modifier,
+        state = state,
+        enabled = enabled,
+        iconPainter = iconPainter,
+        iconPaddingValues = iconPaddingValues,
+        iconColor = iconColor,
+        sub = sub
+    ) { anchor, offset ->
+        PopupActionMenu(
+            expanded = state.expend,
+            onDismissRequest = state::dismiss,
+            anchor = anchor,
+            offset = offset,
+            style = style
+        ) {
+            PopupMenuRadioScope(this).items()
+        }
+    }
+}
+
+@OptIn(UnstableSaltUiApi::class)
+@Composable
+private fun ItemDropdownLayout(
+    text: String,
+    value: String,
+    state: PopupState,
+    enabled: Boolean,
+    iconPainter: Painter?,
+    iconPaddingValues: PaddingValues,
+    iconColor: Color?,
+    sub: String?,
+    modifier: Modifier = Modifier,
+    menu: @Composable (PopupMenuAnchor, DpOffset) -> Unit
 ) {
     val anchor = rememberPopupMenuAnchor()
     Box(
@@ -207,47 +227,89 @@ fun ItemDropdown(
             ItemPopupArrow()
         }
 
-        PopupMenuPanel(
-            expanded = state.expend,
-            onDismissRequest = state::dismiss,
-            modifier = Modifier,
-            offset = if (OS.isDesktop()) DpOffset.Zero else DpOffset(16.dp, 0.dp),
-            properties = PopupProperties(focusable = true),
-            style = style,
-            anchor = anchor,
-            popupPositionProvider = null,
-            scrollable = true,
-            dropdownSlideSelection = true
-        ) {
-            val scope = ItemDropdownScopeImpl(state, this)
-            scope.content()
-        }
+        val offset = if (OS.isDesktop()) DpOffset.Zero else DpOffset(16.dp, 0.dp)
+        menu(anchor, offset)
     }
 }
 
-/**
- * A clickable list item that displays a label, a current value, and reveals a popup menu.
- *
- * This composable is structured as a row containing an optional leading icon,
- * a main text label with an optional subtitle, a value text on the end, and a dropdown arrow.
- * Clicking anywhere on the item will trigger the popup menu.
- *
- * @param state State object that controls the menu's expanded state.
- * @param text The primary text label for the item.
- * @param value The current value text displayed at the end of the item.
- * @param modifier The [Modifier] to be applied to this component.
- * @param enabled Controls the enabled state of the component. When `false`, the item will not
- * be clickable and will appear disabled.
- * @param iconPainter An optional [Painter] for the leading icon.
- * @param iconPaddingValues Padding to apply around the icon, if it exists.
- * @param iconColor Tint color for the icon. If `null`, the icon will be rendered with its
- * original colors.
- * @param sub Optional subtitle text displayed below the primary [text].
- * @param content The composable content to be displayed inside the popup menu. The lambda
- * receiver is an [ItemDropdownScope], which provides access to the [PopupState] and
- * inherits from [ColumnScope].
- */
-@Deprecated("Use overload without state or with default state")
+// Previously compiled dropdowns use a composable ColumnScope and dismiss themselves.
+@Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+@Stable
+interface ItemDropdownScope : ColumnScope {
+    /**
+     * The [PopupState] that controls the menu, allowing you to dismiss it from within the content.
+     */
+    val state: PopupState
+}
+
+private class ItemDropdownScopeImpl(
+    override val state: PopupState,
+    private val columnScope: ColumnScope
+) : ItemDropdownScope,
+    ColumnScope by columnScope
+
+@Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+@UnstableSaltUiApi
+@Composable
+fun ItemDropdown(
+    text: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    state: PopupState = rememberPopupState(),
+    enabled: Boolean = true,
+    iconPainter: Painter? = null,
+    iconPaddingValues: PaddingValues = PaddingValues(0.dp),
+    iconColor: Color? = SaltTheme.colors.text,
+    sub: String? = null,
+    content: @Composable ItemDropdownScope.() -> Unit
+) {
+    LegacyItemDropdown(
+        text = text,
+        value = value,
+        style = PopupMenuDefaults.style(),
+        modifier = modifier,
+        state = state,
+        enabled = enabled,
+        iconPainter = iconPainter,
+        iconPaddingValues = iconPaddingValues,
+        iconColor = iconColor,
+        sub = sub,
+        content = content
+    )
+}
+
+@Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+@UnstableSaltUiApi
+@Composable
+fun ItemDropdown(
+    text: String,
+    value: String,
+    style: PopupMenuStyle,
+    modifier: Modifier = Modifier,
+    state: PopupState = rememberPopupState(),
+    enabled: Boolean = true,
+    iconPainter: Painter? = null,
+    iconPaddingValues: PaddingValues = PaddingValues(0.dp),
+    iconColor: Color? = SaltTheme.colors.text,
+    sub: String? = null,
+    content: @Composable ItemDropdownScope.() -> Unit
+) {
+    LegacyItemDropdown(
+        text = text,
+        value = value,
+        style = style,
+        modifier = modifier,
+        state = state,
+        enabled = enabled,
+        iconPainter = iconPainter,
+        iconPaddingValues = iconPaddingValues,
+        iconColor = iconColor,
+        sub = sub,
+        content = content
+    )
+}
+
+@Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
 @UnstableSaltUiApi
 @Composable
 fun ItemDropdown(
@@ -262,8 +324,8 @@ fun ItemDropdown(
     sub: String? = null,
     content: @Composable ItemDropdownScope.() -> Unit
 ) {
-    ItemDropdown(
-        text,
+    LegacyItemDropdown(
+        text = text,
         value = value,
         modifier = modifier,
         state = state,
@@ -276,4 +338,46 @@ fun ItemDropdown(
     )
 }
 
-// TODO DropdownMenuItem
+@OptIn(UnstableSaltUiApi::class)
+@Composable
+internal fun LegacyItemDropdown(
+    text: String,
+    value: String,
+    state: PopupState,
+    enabled: Boolean,
+    iconPainter: Painter?,
+    iconPaddingValues: PaddingValues,
+    iconColor: Color?,
+    modifier: Modifier = Modifier,
+    style: PopupMenuStyle = PopupMenuDefaults.style(),
+    sub: String? = null,
+    content: @Composable ItemDropdownScope.() -> Unit
+) {
+    ItemDropdownLayout(
+        text = text,
+        value = value,
+        modifier = modifier,
+        state = state,
+        enabled = enabled,
+        iconPainter = iconPainter,
+        iconPaddingValues = iconPaddingValues,
+        iconColor = iconColor,
+        sub = sub
+    ) { anchor, offset ->
+        PopupMenuPanel(
+            expanded = state.expend,
+            onDismissRequest = state::dismiss,
+            modifier = Modifier,
+            offset = offset,
+            properties = PopupProperties(focusable = true),
+            style = style,
+            anchor = anchor,
+            popupPositionProvider = null,
+            scrollable = true,
+            dropdownSlideSelection = true
+        ) {
+            val scope = ItemDropdownScopeImpl(state, this)
+            scope.content()
+        }
+    }
+}

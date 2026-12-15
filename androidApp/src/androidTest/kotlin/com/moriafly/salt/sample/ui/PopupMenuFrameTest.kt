@@ -237,15 +237,14 @@ class PopupMenuFrameTest {
                             modifier = Modifier.width(320.dp)
                         ) {
                             repeat(14) { index ->
-                                PopupMenuItem(
-                                    text = "Action $index",
-                                    sub = "Description for format $index",
+                                radioItem(
+                                    text = { Text("Action $index") },
                                     selected = format == index,
                                     onClick = {
                                         format = index
                                         selected++
-                                        state.dismiss()
-                                    }
+                                    },
+                                    sub = { Text("Description for format $index") }
                                 )
                             }
                         }

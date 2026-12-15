@@ -65,7 +65,6 @@ import com.moriafly.salt.ui.material.GlassEffect
 import com.moriafly.salt.ui.popup.PopupMenu
 import com.moriafly.salt.ui.popup.PopupMenuBackdrop
 import com.moriafly.salt.ui.popup.PopupMenuDefaults
-import com.moriafly.salt.ui.popup.PopupMenuItem
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -319,13 +318,11 @@ class PopupMenuGlassInteractionTest {
                 ) {
                     for (label in listOf("Very low", "Low", "Medium", "High", "Very high")) {
                         val description = "Choose ${label.lowercase()}"
-                        PopupMenuItem(
-                            modifier = Modifier.semantics { contentDescription = description },
+                        radioItem(
                             text = { Text(label) },
-                            onClick = {
-                                selection = label
-                                state.dismiss()
-                            }
+                            selected = selection == label,
+                            onClick = { selection = label },
+                            modifier = Modifier.semantics { contentDescription = description }
                         )
                     }
                 }
