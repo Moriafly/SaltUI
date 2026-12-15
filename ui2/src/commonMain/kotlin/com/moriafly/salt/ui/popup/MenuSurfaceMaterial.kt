@@ -120,8 +120,7 @@ internal fun Modifier.menuMaterial(
             tintColor = tintColor,
             shape = shape,
             isDarkTheme = isDarkTheme,
-            isTransparent = effect == GlassEffect.Transparent,
-            diffuseBackdrop = maxGlassLuminance != null
+            isTransparent = effect == GlassEffect.Transparent
         )
     }
 }
@@ -160,16 +159,14 @@ private fun Modifier.menuGlass(
     tintColor: Color,
     shape: ContinuousRoundedCornerShape,
     isDarkTheme: Boolean,
-    isTransparent: Boolean,
-    diffuseBackdrop: Boolean
+    isTransparent: Boolean
 ): Modifier {
     val style = remember(
         shape,
         isDarkTheme,
         backdropColor,
         tintColor,
-        isTransparent,
-        diffuseBackdrop
+        isTransparent
     ) {
         val base = if (isTransparent) {
             GlassStyles.transparent(isDarkTheme)
@@ -181,8 +178,9 @@ private fun Modifier.menuGlass(
             // The menu border already follows the caller's selected colour.
             edgeOutline(color = Color.Transparent, width = 0.dp)
             tint(tintColor)
-            if (diffuseBackdrop) {
-                optics { copy(blurRadius = OpticalSizeValue.Fixed(8.dp)) }
+            if (!isTransparent && tintColor.alpha > 0f) {
+                val blurRadius = if (isDarkTheme) 10.dp else 6.dp
+                optics { copy(blurRadius = OpticalSizeValue.Fixed(blurRadius)) }
             }
             if (isDarkTheme && !isTransparent) {
                 // Keep the sampled background's tone close to the source-over tint.
