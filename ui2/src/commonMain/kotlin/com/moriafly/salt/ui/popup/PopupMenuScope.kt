@@ -174,6 +174,39 @@ sealed interface PopupMenuScope {
     )
 }
 
+/**
+ * A single-choice view of [PopupMenuScope]. Only radio items can be added through this scope.
+ */
+@LayoutScopeMarker
+@UnstableSaltUiApi
+class PopupMenuRadioScope internal constructor(
+    private val menu: PopupMenuScope
+) {
+    /**
+     * Adds a choice that dismisses the menu before calling [onClick].
+     * Derive [selected] for every choice from the same value.
+     */
+    fun radioItem(
+        text: @Composable () -> Unit,
+        selected: Boolean,
+        onClick: () -> Unit,
+        modifier: Modifier = Modifier,
+        leadingIcon: (@Composable () -> Unit)? = null,
+        sub: (@Composable () -> Unit)? = null,
+        trailingContent: (@Composable () -> Unit)? = null,
+        enabled: Boolean = true
+    ) = menu.radioItem(
+        text = text,
+        selected = selected,
+        onClick = onClick,
+        modifier = modifier,
+        leadingIcon = leadingIcon,
+        sub = sub,
+        trailingContent = trailingContent,
+        enabled = enabled
+    )
+}
+
 @OptIn(UnstableSaltUiApi::class)
 internal sealed interface MenuEntry {
     val enabled: Boolean

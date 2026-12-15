@@ -23,7 +23,6 @@ import com.moriafly.salt.ui.RoundedColumn
 import com.moriafly.salt.ui.SaltTheme
 import com.moriafly.salt.ui.Text
 import com.moriafly.salt.ui.UnstableSaltUiApi
-import com.moriafly.salt.ui.popup.PopupMenuItem
 import com.moriafly.salt.ui.sample.ui.screen.basic.BasicScreenColumn
 import com.moriafly.salt.ui.sample.util.AppConfig
 import com.moriafly.salt.ui.screen.BasicScreenStyle
@@ -51,13 +50,10 @@ fun MaterialScreen(contentPadding: PaddingValues) {
                 value = glassStyle.name
             ) {
                 AppConfig.GlassStyle.entries.forEach { style ->
-                    PopupMenuItem(
-                        onClick = {
-                            AppConfig.glassStyle = style
-                            state.dismiss()
-                        },
+                    radioItem(
+                        text = { Text(style.name) },
                         selected = style == glassStyle,
-                        text = style.name
+                        onClick = { AppConfig.glassStyle = style }
                     )
                 }
             }
@@ -71,13 +67,10 @@ fun MaterialScreen(contentPadding: PaddingValues) {
                     enabled = supportedWindowBackgrounds.size > 1
                 ) {
                     supportedWindowBackgrounds.forEach { background ->
-                        PopupMenuItem(
-                            onClick = {
-                                AppConfig.windowBackground = background
-                                state.dismiss()
-                            },
+                        radioItem(
+                            text = { Text(background.label) },
                             selected = windowBackground == background,
-                            text = background.label
+                            onClick = { AppConfig.windowBackground = background }
                         )
                     }
                 }

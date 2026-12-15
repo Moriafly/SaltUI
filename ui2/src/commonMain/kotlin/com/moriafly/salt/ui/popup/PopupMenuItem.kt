@@ -55,7 +55,7 @@ internal val LocalDropdownDragSelection =
     staticCompositionLocalOf<MenuDragSelection<DropdownMenuItem>?> { null }
 
 /**
- * Displays an action in a [PopupMenu] or [com.moriafly.salt.ui.ItemDropdown].
+ * Displays an action in a custom [PopupMenu].
  * [sub] is an optional subtitle below [text] with the menu's secondary text style and color.
  * When migrating positional calls, pass [trailingContent] by name. Its old position now holds [sub].
  */

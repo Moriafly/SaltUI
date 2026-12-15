@@ -37,11 +37,12 @@ import com.moriafly.salt.ui.ItemLabelValueContainer
 import com.moriafly.salt.ui.ItemSlider
 import com.moriafly.salt.ui.ItemValue
 import com.moriafly.salt.ui.LabelValue
+import com.moriafly.salt.ui.Text
 import com.moriafly.salt.ui.UnstableSaltUiApi
-import com.moriafly.salt.ui.popup.PopupMenuItem
 import com.moriafly.salt.ui.sample.ui.screen.basic.BasicScreenColumn
 import com.moriafly.salt.ui.screen.ScreenCard
 
+@Suppress("ktlint:compose:modifier-missing-check")
 @OptIn(UnstableSaltUiApi::class)
 @Composable
 fun ItemsScreen(contentPadding: PaddingValues) {
@@ -89,13 +90,10 @@ fun ItemsScreen(contentPadding: PaddingValues) {
                 value = selectedQuality
             ) {
                 listOf("Low", "Medium", "High").forEach { quality ->
-                    PopupMenuItem(
-                        onClick = {
-                            selectedQuality = quality
-                            state.dismiss()
-                        },
+                    radioItem(
+                        text = { Text(quality) },
                         selected = selectedQuality == quality,
-                        text = quality
+                        onClick = { selectedQuality = quality }
                     )
                 }
             }

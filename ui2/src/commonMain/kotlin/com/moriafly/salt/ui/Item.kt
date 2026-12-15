@@ -429,8 +429,8 @@ fun ItemPopup(
     iconColor: Color? = SaltTheme.colors.text,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    ItemDropdown(
-        text,
+    LegacyItemDropdown(
+        text = text,
         value = sub,
         modifier = modifier,
         state = state,
