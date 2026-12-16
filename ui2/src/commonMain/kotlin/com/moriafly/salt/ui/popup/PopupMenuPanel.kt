@@ -85,6 +85,7 @@ import androidx.compose.ui.window.PopupProperties
 import com.moriafly.salt.core.os.OS
 import com.moriafly.salt.ui.SaltTheme
 import com.moriafly.salt.ui.UnstableSaltUiApi
+import com.moriafly.salt.ui.internal.glass.ContinuousRoundedCornerShape
 import com.moriafly.salt.ui.material.GlassEffect
 import com.moriafly.salt.ui.material.GlassInteractionState
 import com.moriafly.salt.ui.material.GlassShadow
@@ -98,7 +99,6 @@ import com.moriafly.salt.ui.material.rememberGlassInteractionState
 import com.moriafly.salt.ui.rememberScrollState
 import com.moriafly.salt.ui.thenIf
 import com.moriafly.salt.ui.verticalScroll
-import dev.chrisbanes.haze.glass.ContinuousRoundedCornerShape
 import kotlin.math.round
 import kotlin.math.roundToInt
 

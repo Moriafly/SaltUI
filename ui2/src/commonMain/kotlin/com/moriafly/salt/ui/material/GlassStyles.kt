@@ -30,10 +30,10 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import com.moriafly.salt.ui.SaltColors
+import com.moriafly.salt.ui.internal.glass.GlassDefaults
+import com.moriafly.salt.ui.internal.glass.GlassStyle
+import com.moriafly.salt.ui.internal.glass.OpticalSizeValue
 import dev.chrisbanes.haze.blur.HazeBlurStyle
-import dev.chrisbanes.haze.glass.GlassDefaults
-import dev.chrisbanes.haze.glass.GlassStyle
-import dev.chrisbanes.haze.glass.OpticalSizeValue
 
 // Haze and the capsule shader use the same lighting and round-end outline widths.
 internal const val LIGHT_RIM_INTENSITY = 0.7f

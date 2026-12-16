@@ -262,5 +262,5 @@ See [Contributor Covenant Code of Conduct](CODE_OF_CONDUCT.md).
 - [AndroidHiddenApiBypass](https://github.com/LSPosed/AndroidHiddenApiBypass)
 - [compose-native-look](https://github.com/ComposeNativeLook/compose-native-look)
 - [compose-fluent-ui](https://github.com/compose-fluent/compose-fluent-ui)
-- [haze](https://github.com/chrisbanes/haze)
+- [Haze](https://github.com/chrisbanes/haze) provides backdrop capture. SaltUI adapts [Haze Glass 2.2.0](https://github.com/chrisbanes/haze/tree/2.2.0/haze-glass) for its [internal glass renderer](ui2/src/commonMain/kotlin/com/moriafly/salt/ui/internal/glass).
 - [Switcher](https://github.com/bitvale/Switcher)

@@ -273,7 +273,8 @@ internal const val CAPSULE_LIGHT_BLENDER = """
         // Neither the flat outline nor the soft inner tail needs color correction.
         if (rim.g == 0.0 && (rim.r == rim.a || rim.r == 0.0)) return color;
 
-        float luma = dot(glass.rgb, float3(0.2126, 0.7152, 0.0722));
+        float3 lumaWeights = float3(0.2126, 0.7152, 0.0722);
+        float luma = dot(glass.rgb, lumaWeights);
         float3 chroma = glass.rgb - luma;
         // The outer outline carries no white. When white fills the entire alpha,
         // the remaining glow already has the intended color.
@@ -290,6 +291,18 @@ internal const val CAPSULE_LIGHT_BLENDER = """
             shift = lift * (1.95 * chroma - 0.03 * luma - 0.26 * rolloff);
             shift += (shade + 1.1 * edge) * chroma;
         }
+
+        // Use a relative threshold for the premultiplied theme flag. A zero blue
+        // channel can pick up a small positive value when the rim is dithered.
+        if (rim.b < 0.5 * rim.a && rim.r > 0.0 && luma < 0.36) {
+            // Let the poles brighten above the glass while the sides approach its tone.
+            float response = 1.0 - smoothstep(0.14, 0.36, luma);
+            float sideLight = max(0.125 - luma, 0.0);
+            float highlight = lift * (0.75 - 0.38 * lift - 4.5 * edge);
+            float reflected = rim.r - rim.a * luma + dot(shift, lumaWeights);
+            shift -= response * max(reflected - sideLight - highlight, 0.0);
+        }
+
         // Protect the weaker channels of saturated backgrounds from clipping to black.
         color.rgb = max(color.rgb + shift, 0.3 * glass.rgb);
         return float4(clamp(color.rgb, 0.0, color.a), color.a);

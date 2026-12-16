@@ -13,6 +13,7 @@ jna = "5.18.1"
 maven-publish = "0.36.0"
 kotlinx-atomicfu = "0.29.0"
 haze = "2.2.0"
+poko = "0.23.2"
 collection = "1.5.0"
 graphics-shapes = "1.0.1"
 lifecycle = "2.11.0"
@@ -28,6 +29,7 @@ kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotl
 core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "core-ktx" }
 material = { group = "com.google.android.material", name = "material", version.ref = "material" }
 compose-runtime = { group = "org.jetbrains.compose.runtime", name = "runtime", version.ref = "compose-multiplatform" }
+compose-animation-core = { module = "org.jetbrains.compose.animation:animation-core", version.ref = "compose-multiplatform" }
 compose-foundation = { group = "org.jetbrains.compose.foundation", name = "foundation", version.ref = "compose-multiplatform" }
 compose-material = { group = "org.jetbrains.compose.material", name = "material", version.ref = "compose-multiplatform" }
 compose-ui = { group = "org.jetbrains.compose.ui", name = "ui", version.ref = "compose-multiplatform" }
@@ -44,7 +46,7 @@ jna-platform = { group = "net.java.dev.jna", name = "jna-platform", version.ref 
 haze = { group = "dev.chrisbanes.haze", name = "haze", version.ref = "haze"}
 haze-blur = { group = "dev.chrisbanes.haze", name = "haze-blur", version.ref = "haze"}
 haze-blur-materials = { group = "dev.chrisbanes.haze", name = "haze-blur-materials", version.ref = "haze"}
-haze-glass = { group = "dev.chrisbanes.haze", name = "haze-glass", version.ref = "haze"}
+haze-utils = { module = "dev.chrisbanes.haze:haze-utils", version.ref = "haze" }
 collection = { group = "androidx.collection", name = "collection", version.ref = "collection" }
 graphics-shapes = { group = "androidx.graphics", name = "graphics-shapes", version.ref = "graphics-shapes" }
 androidx-lifecycle-runtime-compose = { module = "org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
@@ -65,6 +67,7 @@ android-kotlin-multiplatform-library = { id = "com.android.kotlin.multiplatform.
 compose-multiplatform = { id = "org.jetbrains.compose", version.ref = "compose-multiplatform" }
 vanniktech-maven-publish = { id = "com.vanniktech.maven.publish", version.ref = "maven-publish" }
 kotlinx-atomicfu = { id  = "org.jetbrains.kotlinx.atomicfu", version.ref = "kotlinx-atomicfu" }
+poko = { id = "dev.drewhamilton.poko", version.ref = "poko" }
 kover = { id = "org.jetbrains.kotlinx.kover", version.ref = "kover" }
 
 [bundles]

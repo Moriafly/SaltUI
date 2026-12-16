@@ -33,6 +33,9 @@ import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.moriafly.salt.ui.UnstableSaltUiApi
+import com.moriafly.salt.ui.internal.glass.ContinuousRoundedCornerShape
+import com.moriafly.salt.ui.internal.glass.OpticalSizeValue
+import com.moriafly.salt.ui.internal.glass.saltGlass
 import com.moriafly.salt.ui.material.GlassEffect
 import com.moriafly.salt.ui.material.GlassStyles
 import com.moriafly.salt.ui.material.glassRimHighlight
@@ -42,9 +45,6 @@ import dev.chrisbanes.haze.HazePerformanceMode
 import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.HazeColorEffect
 import dev.chrisbanes.haze.blur.hazeBlur
-import dev.chrisbanes.haze.glass.ContinuousRoundedCornerShape
-import dev.chrisbanes.haze.glass.OpticalSizeValue
-import dev.chrisbanes.haze.glass.hazeGlass
 
 internal val LocalMenuGlassFeedbackColor = staticCompositionLocalOf { Color.Unspecified }
 
@@ -191,7 +191,7 @@ private fun Modifier.menuGlass(
             alpha(1f)
         }
     }
-    return hazeGlass(
+    return saltGlass(
         input = input,
         style = style,
         performanceMode = HazePerformanceMode.Quality

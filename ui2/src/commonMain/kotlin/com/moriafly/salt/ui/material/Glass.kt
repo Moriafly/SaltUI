@@ -75,14 +75,14 @@ import androidx.compose.ui.unit.toSize
 import com.moriafly.salt.core.os.OS
 import com.moriafly.salt.ui.SaltTheme
 import com.moriafly.salt.ui.UnstableSaltUiApi
+import com.moriafly.salt.ui.internal.glass.GlassStyle
+import com.moriafly.salt.ui.internal.glass.saltGlass
 import com.moriafly.salt.ui.thenIf
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeSourceRetention.ClearWhenUnavailable
 import dev.chrisbanes.haze.HazeSourceSelection.All
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.hazeBlur
-import dev.chrisbanes.haze.glass.GlassStyle
-import dev.chrisbanes.haze.glass.hazeGlass
 import dev.chrisbanes.haze.hazeSource
 import kotlin.jvm.JvmSynthetic
 import kotlin.math.ceil
@@ -1000,7 +1000,7 @@ private fun Modifier.refractiveGlass(
             then(selection.cutout(shape))
         }
         // Inherit Haze's performance mode; full resolution can cost more to render.
-        .hazeGlass(input = selection.input, style = glassStyle)
+        .saltGlass(input = selection.input, style = glassStyle)
         .glassInteractionLight(
             interaction = interactionState,
             shape = shape,

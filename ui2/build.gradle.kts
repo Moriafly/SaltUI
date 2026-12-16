@@ -24,6 +24,7 @@ plugins {
     alias(libs.plugins.android.kotlin.multiplatform.library)
     alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.vanniktech.maven.publish)
+    alias(libs.plugins.poko)
     alias(libs.plugins.kover)
     `maven-publish`
 }
@@ -45,6 +46,10 @@ tasks.withType<Test>().configureEach {
     testLogging {
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
+}
+
+poko {
+    pokoAnnotation.set("dev/chrisbanes/haze/Poko")
 }
 
 kover {
@@ -180,6 +185,7 @@ kotlin {
             implementation(libs.atomicfu)
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
+            implementation(libs.compose.animation.core)
             implementation(libs.compose.ui)
             implementation(libs.bundles.compose.support)
             implementation(libs.compose.ui.tooling.preview)
@@ -187,7 +193,7 @@ kotlin {
             implementation(libs.haze)
             implementation(libs.haze.blur)
             implementation(libs.haze.blur.materials)
-            implementation(libs.haze.glass)
+            implementation(libs.haze.utils)
             implementation(libs.collection)
             implementation(libs.graphics.shapes)
         }

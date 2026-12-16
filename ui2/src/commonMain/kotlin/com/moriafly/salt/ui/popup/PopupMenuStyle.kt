@@ -27,10 +27,10 @@ import androidx.compose.ui.graphics.takeOrElse
 import com.moriafly.salt.core.os.OS
 import com.moriafly.salt.ui.SaltTheme
 import com.moriafly.salt.ui.UnstableSaltUiApi
+import com.moriafly.salt.ui.internal.glass.GlassDefaults
 import com.moriafly.salt.ui.material.GlassEffect
 import com.moriafly.salt.ui.material.GlassStyles
 import com.moriafly.salt.ui.material.LocalGlassEffect
-import dev.chrisbanes.haze.glass.GlassDefaults
 
 /**
  * Appearance shared by a menu and its submenus.

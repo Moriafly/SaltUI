@@ -945,6 +945,35 @@ class GlassRenderingTest {
     }
 
     @Test
+    fun darkGlassOverBlackKeepsTheSidesQuietAndTheHighlightVisible() {
+        for (width in listOf(44.dp, 76.dp, 164.dp)) {
+            // An empty wallpaper layer leaves the black window behind the glass unsampled.
+            val pixels = renderRoundGlassAt3x(
+                isDarkTheme = true,
+                surfaceSize = DpSize(width, 44.dp)
+            ) {}
+            val centerX = pixels.width / 2
+            val centerY = pixels.height / 2
+            val start = ROUND_GLASS_PADDING_PX
+
+            fun brightness(x: Int, y: Int): Float = pixels[x, y].compositeOver(Color.Black).red
+
+            val face = brightness(centerX, centerY)
+            for (x in listOf(start, pixels.width - start - 1)) {
+                val side = brightness(x, centerY)
+                assertEquals(face, side, 0.025f, "Bright spot on the side at x=$x, width=$width")
+            }
+            for (y in listOf(start, pixels.height - start - 1)) {
+                val highlight = brightness(centerX, y)
+                assertTrue(
+                    highlight - face in 0.12f..0.26f,
+                    "Unexpected rim over black at y=$y, width=$width, highlight=$highlight, face=$face"
+                )
+            }
+        }
+    }
+
+    @Test
     fun darkGlassLiftsAnUncapturedWindowBackground() {
         val glass = renderGlass(isDarkTheme = true) {}[150, 90]
         val windowBackgrounds = listOf(Color(0xFF444547), Color(0xFF2A51B9), Color(0xFF274EE2))
