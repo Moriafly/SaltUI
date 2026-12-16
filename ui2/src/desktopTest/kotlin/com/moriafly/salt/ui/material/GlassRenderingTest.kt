@@ -21,11 +21,13 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
@@ -387,6 +389,63 @@ class GlassRenderingTest {
                 checkRim(size = circle, isDarkTheme = !initialDark)
                 checkRim(size = circle, isDarkTheme = initialDark)
             }
+        }
+    }
+
+    @Test
+    fun capsuleHighlightsFollowTheLocalBackdropOnBothEdges() {
+        for (dark in listOf(false, true)) {
+            val pixels = renderGlass(
+                isDarkTheme = dark,
+                surfaceSize = DpSize(164.dp, 52.dp),
+                sceneSize = IntSize(540, 204),
+                density = Density(3f)
+            ) {
+                Canvas(Modifier.fillMaxSize()) {
+                    drawRect(Color(0xFFE3A884))
+                    drawRect(
+                        color = Color(0xFF84A8E3),
+                        size = Size(size.width / 2f, size.height)
+                    )
+                }
+            }
+
+            for (y in listOf(24, 179)) {
+                val blue = pixels[192, y]
+                val warm = pixels[348, y]
+                val context = "dark=$dark, y=$y, blue=$blue, warm=$warm"
+                assertTrue(blue.blue > blue.red + 0.17f, context)
+                assertTrue(warm.red > warm.blue + 0.17f, context)
+                assertTrue(blue.green > pixels[192, 102].green + 0.08f, context)
+                assertTrue(warm.green > pixels[348, 102].green + 0.08f, context)
+            }
+        }
+    }
+
+    @Test
+    fun capsuleLightDoesNotRecolorContentAtTheRim() {
+        val pixels = glassScene(
+            isDarkTheme = { true },
+            sceneSize = IntSize(540, 204),
+            density = Density(3f),
+            effect = GlassEffect.Regular(),
+            surfaceSize = { DpSize(164.dp, 52.dp) },
+            content = {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .width(2.dp)
+                        .fillMaxHeight()
+                        .background(Color.Black)
+                )
+            }
+        ) {
+            Box(Modifier.fillMaxSize().background(Color(0xFF84A8E3)))
+        }.renderPixels()
+
+        for (y in listOf(24, 25, 178, 179)) {
+            assertEquals(Color.Black, pixels[270, y], "Recolored foreground at y=$y")
+            assertTrue(pixels[278, y].blue > 0.9f, "Missing adjacent light at y=$y")
         }
     }
 
@@ -1054,6 +1113,7 @@ class GlassRenderingTest {
         surfaceSize: () -> DpSize,
         shape: RoundedCornerShape = CircleShape,
         onInteractionState: ((GlassInteractionState) -> Unit)? = null,
+        content: @Composable BoxScope.() -> Unit = {},
         backdrop: @Composable () -> Unit
     ): ImageComposeScene =
         ImageComposeScene(
@@ -1088,7 +1148,8 @@ class GlassRenderingTest {
                                 source = source,
                                 shape = shape,
                                 interactionState = interactionState
-                            )
+                            ),
+                        content = content
                     )
                 }
             }

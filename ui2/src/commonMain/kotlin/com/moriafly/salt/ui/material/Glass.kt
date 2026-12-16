@@ -935,7 +935,7 @@ private fun Modifier.glassMaterial(
                         }
                 }
                 this
-                    .then(regularGlassRim.modifier)
+                    .then(regularGlassRim.outerModifier)
                     .refractiveGlass(
                         selection = selection,
                         shape = shape,
@@ -944,6 +944,7 @@ private fun Modifier.glassMaterial(
                         interactionState = interactionState,
                         isDarkTheme = isDarkTheme
                     )
+                    .then(regularGlassRim.capsuleModifier)
             }
             GlassEffect.Transparent -> {
                 val glassStyle = remember(shape, isDarkTheme) {

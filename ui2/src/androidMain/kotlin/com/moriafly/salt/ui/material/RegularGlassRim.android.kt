@@ -18,37 +18,37 @@
 package com.moriafly.salt.ui.material
 
 import android.graphics.RuntimeShader
+import android.graphics.RuntimeXfermode
 import android.os.Build
+import androidx.compose.ui.draw.CacheDrawScope
+import androidx.compose.ui.draw.DrawResult
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shader
-import androidx.compose.ui.graphics.ShaderBrush
-import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.nativePaint
 
 internal actual fun createCapsuleRim(
     density: Float,
     isDarkTheme: Boolean
-): (DrawScope.() -> Unit)? {
+): (CacheDrawScope.() -> DrawResult)? {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
         return null
     }
-    val brush = object : ShaderBrush() {
-        private val shader by lazy {
-            RuntimeShader(CAPSULE_RIM_SHADER)
-                .apply {
-                    setFloatUniform("density", density)
-                    setFloatUniform("dark", if (isDarkTheme) 1f else 0f)
-                }
+    val paint = Paint()
+    val shader by lazy {
+        val source = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            paint.nativePaint.xfermode = RuntimeXfermode(CAPSULE_LIGHT_BLENDER)
+            CAPSULE_LIGHT_SHADER
+        } else {
+            CAPSULE_RIM_SHADER
         }
-
-        override fun createShader(size: Size): Shader {
-            shader.setFloatUniform("halfSize", size.width / 2f, size.height / 2f)
-            return shader
+        RuntimeShader(source).apply {
+            setFloatUniform("density", density)
+            setFloatUniform("dark", if (isDarkTheme) 1f else 0f)
         }
     }
     val highlightBrush by lazy { glassRimBrush(isDarkTheme) }
@@ -62,23 +62,34 @@ internal actual fun createCapsuleRim(
     val outlineStroke = Stroke(outlineWidth * density)
     val highlightStroke = Stroke(density)
     return {
-        if (drawContext.canvas.nativeCanvas.isHardwareAccelerated) {
-            drawCapsuleRim(brush)
-        } else {
-            // Software canvases cannot draw RuntimeShader, including bitmap captures of a View.
-            inset(-outlineStroke.width / 2f) {
-                drawRoundRect(
-                    brush = outlineBrush,
-                    cornerRadius = CornerRadius(size.height / 2f),
-                    style = outlineStroke
-                )
-            }
-            inset(minOf(highlightStroke.width, size.height) / 2f) {
-                drawRoundRect(
-                    brush = highlightBrush,
-                    cornerRadius = CornerRadius(size.height / 2f),
-                    style = highlightStroke
-                )
+        val stroke = capsuleStroke(
+            paint = paint,
+            isDarkTheme = isDarkTheme
+        )
+        val hardwareStroke by lazy {
+            shader.setFloatUniform("halfSize", size.width / 2f, size.height / 2f)
+            paint.shader = shader
+            stroke
+        }
+        onDrawBehind {
+            if (drawContext.canvas.nativeCanvas.isHardwareAccelerated) {
+                hardwareStroke()
+            } else {
+                // Software canvases cannot draw RuntimeShader, including bitmap captures of a View.
+                inset(-outlineStroke.width / 2f) {
+                    drawRoundRect(
+                        brush = outlineBrush,
+                        cornerRadius = CornerRadius(size.height / 2f),
+                        style = outlineStroke
+                    )
+                }
+                inset(minOf(highlightStroke.width, size.height) / 2f) {
+                    drawRoundRect(
+                        brush = highlightBrush,
+                        cornerRadius = CornerRadius(size.height / 2f),
+                        style = highlightStroke
+                    )
+                }
             }
         }
     }

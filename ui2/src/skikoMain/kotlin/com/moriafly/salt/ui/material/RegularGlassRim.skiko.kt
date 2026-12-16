@@ -17,29 +17,37 @@
 
 package com.moriafly.salt.ui.material
 
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Shader
-import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.draw.CacheDrawScope
+import androidx.compose.ui.draw.DrawResult
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.asComposeShader
-import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.skiaPaint
 import org.jetbrains.skia.RuntimeEffect
 import org.jetbrains.skia.RuntimeShaderBuilder
 import org.jetbrains.skia.impl.use
 
-private val capsuleRimEffect by lazy { RuntimeEffect.makeForShader(CAPSULE_RIM_SHADER) }
+private val capsuleRimEffect by lazy { RuntimeEffect.makeForShader(CAPSULE_LIGHT_SHADER) }
+private val capsuleLightBlender by lazy {
+    RuntimeEffect.makeForBlender(CAPSULE_LIGHT_BLENDER).use { it.makeBlender(null) }
+}
 
 internal actual fun createCapsuleRim(
     density: Float,
     isDarkTheme: Boolean
-): (DrawScope.() -> Unit)? {
-    val brush = object : ShaderBrush() {
-        override fun createShader(size: Size): Shader = RuntimeShaderBuilder(capsuleRimEffect)
+): (CacheDrawScope.() -> DrawResult)? {
+    val paint = Paint().apply { skiaPaint.blender = capsuleLightBlender }
+    return {
+        paint.shader = RuntimeShaderBuilder(capsuleRimEffect)
             .use { builder ->
                 builder.uniform("halfSize", size.width / 2f, size.height / 2f)
                 builder.uniform("density", density)
                 builder.uniform("dark", if (isDarkTheme) 1f else 0f)
                 builder.makeShader().asComposeShader()
             }
+        val stroke = capsuleStroke(
+            paint = paint,
+            isDarkTheme = isDarkTheme
+        )
+        onDrawBehind(stroke)
     }
-    return { drawCapsuleRim(brush) }
 }
