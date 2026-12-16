@@ -627,9 +627,11 @@ class GlassRenderingTest {
                 for ((y, inward) in listOf(top to 1, bottom to -1)) {
                     val backdrop = pixels[x, y - 4 * inward].green
                     val outline = pixels[x, y - inward].green
-                    val highlight = pixels[x, y + inward].green
+                    val inner = pixels[x, y + inward].green
+                    val highlight = maxOf(pixels[x, y].green, inner)
                     val context = "width=$width, x=$x, y=$y"
                     assertTrue(highlight > backdrop + 0.06f, "Missing highlight at $context")
+                    assertTrue(inner > backdrop + 0.03f, "Thin highlight at $context")
                     assertTrue(outline > backdrop - 0.015f, "Dark lip at $context")
                 }
             }
@@ -734,6 +736,45 @@ class GlassRenderingTest {
                     for (y in 23..34) assertEquals(expected[x, y], frame[x, y])
                 }
             }
+        }
+    }
+
+    @Test
+    fun glassShadowPresetsCastProgressivelyStrongerShadowsBelowTheSurface() {
+        for (dark in listOf(false, true)) {
+            fun render(shadow: GlassShadow) = glassScene(
+                isDarkTheme = { dark },
+                sceneSize = IntSize(636, 300),
+                density = Density(3f),
+                effect = GlassEffect.Regular(),
+                surfaceSize = { DpSize(164.dp, 52.dp) },
+                shadow = shadow
+            ) {
+                Box(Modifier.fillMaxSize().background(Color.White))
+            }.renderPixels()
+
+            val none = render(GlassShadow.None)
+            val low = render(GlassShadow.Low)
+            val medium = render(GlassShadow.Medium)
+            val high = render(GlassShadow.High)
+            val x = medium.width / 2
+
+            // The 3x capsule spans y=72..227. Sample beyond its two-pixel rim.
+            fun PixelMap.below(distance: Int) = this[x, 227 + distance].red
+
+            val context = "dark=$dark"
+            assertEquals(1f, none.below(6), context)
+            assertEquals(Color.White, medium[x, 66], context)
+            assertEquals(Color.White, medium[66, 150], context)
+
+            // Native regular glass on white measures 252/255 at 2 dp below the capsule.
+            val regular = medium.below(6)
+            assertEquals(252f / 255f, regular, absoluteTolerance = 0.004f, message = context)
+            assertTrue(none.below(6) > low.below(6) && low.below(6) > regular, context)
+            assertTrue(regular > high.below(6), context)
+            assertEquals(1f, low.below(21), context)
+            assertTrue(medium.below(21) > regular && medium.below(21) < 1f, context)
+            assertEquals(1f, high.below(37), context)
         }
     }
 
@@ -1379,6 +1420,7 @@ class GlassRenderingTest {
         effect: GlassEffect,
         surfaceSize: () -> DpSize,
         shape: RoundedCornerShape = CircleShape,
+        shadow: GlassShadow = GlassShadow.Medium,
         onInteractionState: ((GlassInteractionState) -> Unit)? = null,
         content: @Composable BoxScope.() -> Unit = {},
         backdrop: @Composable () -> Unit
@@ -1414,6 +1456,7 @@ class GlassRenderingTest {
                             .glass(
                                 source = source,
                                 shape = shape,
+                                shadow = shadow,
                                 interactionState = interactionState
                             ),
                         content = content

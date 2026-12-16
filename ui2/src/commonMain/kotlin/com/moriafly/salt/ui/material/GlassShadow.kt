@@ -32,7 +32,6 @@ import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.moriafly.salt.core.os.OS
-import com.moriafly.salt.ui.SaltTheme
 import com.moriafly.salt.ui.UnstableSaltUiApi
 
 /**
@@ -72,27 +71,24 @@ internal fun Modifier.glassShadow(
     }
 
     val desktop = OS.isDesktop()
-    val dark = SaltTheme.configs.isDarkTheme
-    val highOpacity = if (desktop) {
-        if (dark) 0.24f else 0.075f
-    } else {
-        if (dark) 0.20f else 0.045f
-    }
     return drawWithCache {
         val preset = when (shadow) {
             GlassShadow.Low -> Shadow(
-                radius = 12.dp,
-                color = Color.Black.copy(alpha = highOpacity * 0.35f)
+                radius = 3.dp,
+                color = Color(0x02000000),
+                offset = DpOffset(0.dp, 4.dp)
             )
+            // Regular glass casts a faint downward shadow in both themes.
             GlassShadow.Medium -> Shadow(
-                radius = 16.dp,
-                color = Color.Black.copy(alpha = highOpacity * 0.6f),
-                offset = DpOffset(0.dp, 1.dp)
+                radius = 5.dp,
+                color = Color(0x03000000),
+                offset = DpOffset(0.dp, 8.dp)
             )
+            // Keep the stronger menu shadow within the 12 dp popup gutter.
             GlassShadow.High -> Shadow(
-                radius = if (desktop) 9.dp else 7.dp,
-                color = Color.Black.copy(alpha = highOpacity),
-                offset = DpOffset(0.dp, if (desktop) 2.dp else 1.dp)
+                radius = 6.dp,
+                color = Color(0x0A000000),
+                offset = DpOffset(0.dp, 6.dp)
             )
         }
         val silhouette = Path().apply {
