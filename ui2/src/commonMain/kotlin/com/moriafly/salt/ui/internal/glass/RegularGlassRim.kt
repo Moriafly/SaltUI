@@ -15,123 +15,103 @@
  * limitations under the License.
  */
 
-package com.moriafly.salt.ui.material
+package com.moriafly.salt.ui.internal.glass
 
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.structuralEqualityPolicy
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.CacheDrawScope
-import androidx.compose.ui.draw.DrawResult
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.isSimple
-import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.PaintingStyle
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 
-internal class RegularGlassRim(
-    shape: RoundedCornerShape,
-    density: Density,
-    layoutDirection: LayoutDirection,
-    isDarkTheme: Boolean,
-    lightTipAlpha: Float
+// The material and direct rim paths share the same lighting and outline widths.
+internal const val LIGHT_RIM_INTENSITY = 0.7f
+internal const val LIGHT_ROUND_OUTLINE_DP = 0.46f
+internal const val DARK_ROUND_OUTLINE_DP = 0.5f
+internal const val LIGHT_OUTLINE_ALPHA = 0.3f
+internal const val DARK_OUTLINE_ALPHA = 0.6f
+internal const val LIGHT_POLE_STRENGTH = 0.28f
+internal const val DARK_POLE_STRENGTH = 0.1f
+internal const val LIGHT_EDGE_SHADOW_ALPHA = 0.04f
+internal const val DARK_EDGE_SHADOW_ALPHA = 0.32f
+
+internal data class RegularGlassRim(
+    val isDarkTheme: Boolean,
+    val lightTipAlpha: Float
 ) {
-    private var size by mutableStateOf(IntSize.Zero)
+    val roundOutlineWidth: Dp
+        get() = if (isDarkTheme) DARK_ROUND_OUTLINE_DP.dp else LIGHT_ROUND_OUTLINE_DP.dp
 
-    private val capsuleRim by lazy {
-        createCapsuleRim(
-            density = density.density,
-            isDarkTheme = isDarkTheme,
-            lightTipAlpha = lightTipAlpha
-        )
-    }
-
-    // Haze observes the rim choice, so a width change alone need not invalidate its style.
-    private val kind by derivedStateOf(structuralEqualityPolicy()) {
-        val measured = size
-        when {
-            measured.width <= 0 || measured.height <= 0 -> Kind.Material
-            !shape.hasRoundEnds(measured, layoutDirection, density) -> Kind.Material
-            measured.width >= measured.height && capsuleRim != null -> Kind.Capsule
-            measured.width == measured.height -> Kind.CircleFallback
-            else -> Kind.RoundMaterial
+    fun resolve(size: Size, radii: CornerRadii): GlassRimMode {
+        if (!size.isDrawable() || !radii.hasRoundEnds(size)) return GlassRimMode.Standard
+        return when {
+            size.width < size.height -> GlassRimMode.Round
+            isRuntimeShaderGlassSupported() -> GlassRimMode.Capsule
+            size.width == size.height -> GlassRimMode.CircleFallback
+            else -> GlassRimMode.Round
         }
-    }
-
-    val hasRoundEnds: Boolean
-        get() = kind != Kind.Material
-
-    val drawsCapsuleRim: Boolean
-        get() = kind == Kind.Capsule
-
-    val replacesHighlight: Boolean
-        get() = kind == Kind.CircleFallback || kind == Kind.Capsule
-
-    val outerModifier: Modifier = Modifier
-        .onSizeChanged { size = it }
-        .drawWithCache {
-            if (kind == Kind.CircleFallback) {
-                drawCircularRim(isDarkTheme)
-            } else {
-                onDrawWithContent { drawContent() }
-            }
-        }
-
-    // Only blend with the glass. Text and icons are drawn afterwards.
-    val capsuleModifier: Modifier = Modifier.drawWithCache {
-        if (drawsCapsuleRim && size.width >= size.height && size.height > 0f) {
-            checkNotNull(capsuleRim).invoke(this)
-        } else {
-            onDrawWithContent { drawContent() }
-        }
-    }
-
-    private fun RoundedCornerShape.hasRoundEnds(
-        size: IntSize,
-        layoutDirection: LayoutDirection,
-        density: Density
-    ): Boolean {
-        if (this == CircleShape) {
-            return true
-        }
-        val outline = createOutline(size.toSize(), layoutDirection, density)
-        val bounds = (outline as? Outline.Rounded)?.roundRect ?: return false
-        // Measurement may round a fractional dimension up to the next pixel.
-        val minRadius = (minOf(size.width, size.height) - 1) * 0.5f
-        return bounds.isSimple && bounds.topLeftCornerRadius.x >= minRadius
-    }
-
-    private enum class Kind {
-        Material,
-        RoundMaterial,
-        CircleFallback,
-        Capsule
     }
 }
 
-internal expect fun createCapsuleRim(
+private fun CornerRadii.hasRoundEnds(size: Size): Boolean {
+    // Measurement can round a fractional dimension up to the next pixel.
+    val minRadius = (size.minDimension - 1f) / 2f
+    return isCircular && topLeft > 0f && topLeft >= minRadius &&
+        topLeft == topRight && topLeft == bottomLeft && topLeft == bottomRight
+}
+
+internal enum class GlassRimMode {
+    Standard,
+    Round,
+    Capsule,
+    CircleFallback
+}
+
+// Reuse paint and platform shaders across resizes. Only geometry depends on the measured size.
+internal class RegularGlassRimRenderer(
+    val rim: RegularGlassRim,
+    val density: Float
+) {
+    private val prepare = createRegularGlassRim(density, rim.isDarkTheme, rim.lightTipAlpha)
+    private var preparedSize = Size.Unspecified
+    private var stroke: (DrawScope.() -> Unit)? = null
+
+    fun draw(scope: DrawScope) {
+        if (scope.size != preparedSize) {
+            stroke = prepare(scope.size)
+            preparedSize = scope.size
+        }
+        stroke?.invoke(scope)
+    }
+}
+
+internal expect fun createRegularGlassRim(
     density: Float,
     isDarkTheme: Boolean,
     lightTipAlpha: Float
-): (CacheDrawScope.() -> DrawResult)?
+): (Size) -> DrawScope.() -> Unit
+
+internal fun glassRimBrush(isDarkTheme: Boolean): Brush {
+    val highlight = Color.White.copy(alpha = if (isDarkTheme) 0.12f else 0.35f)
+    val fade = highlight.copy(alpha = 0f)
+    return Brush.verticalGradient(
+        0f to highlight,
+        0.25f to fade,
+        0.75f to fade,
+        1f to highlight
+    )
+}
 
 private const val CAPSULE_HIGHLIGHT_REACH_DP = 3f
 
 // The dark rim extends until its falloff is below half an 8-bit step.
 private const val DARK_RIM_REACH_DP = 7f
 
-internal fun CacheDrawScope.capsuleStroke(
+internal fun capsuleStroke(
+    size: Size,
+    density: Float,
     paint: Paint,
     isDarkTheme: Boolean
 ): DrawScope.() -> Unit {

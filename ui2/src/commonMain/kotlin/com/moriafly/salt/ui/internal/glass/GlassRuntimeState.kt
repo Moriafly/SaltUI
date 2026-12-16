@@ -11,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeLogger
 import dev.chrisbanes.haze.InternalHazeApi
 
@@ -167,12 +168,23 @@ internal abstract class GlassRuntimeState {
     internal val isClear: Boolean get() = inheritedStyleValues.isClear
     internal val edgeSoftness: Dp get() = inheritedStyleValues.edgeSoftness
     internal val edgeOutlineColor: Color get() = inheritedStyleValues.edgeOutlineColor
-    internal val edgeOutlineWidth: Dp get() = inheritedStyleValues.edgeOutlineWidth
+    internal val regularRim: RegularGlassRim? get() = inheritedStyleValues.regularRim
+
+    internal fun edgeOutlineWidth(mode: GlassRimMode): Dp = when (mode) {
+        GlassRimMode.Standard -> inheritedStyleValues.edgeOutlineWidth
+        GlassRimMode.Round, GlassRimMode.CircleFallback ->
+            checkNotNull(regularRim).roundOutlineWidth
+        // The direct stroke reads the destination and needs no extra source pixels.
+        GlassRimMode.Capsule -> 0.dp
+    }
+
     internal val edgeOutlineTopAndBottomStrength: Float
         get() = inheritedStyleValues.edgeOutlineTopAndBottomStrength
 
     /** How far this Glass draws beyond its shape on every side. */
-    internal val drawExtent: Dp get() = inheritedStyleValues.drawExtent
+    internal fun drawExtent(mode: GlassRimMode): Dp =
+        inheritedStyleValues.drawExtent(edgeOutlineWidth(mode))
+
     internal val lightPosition: Alignment get() = inheritedStyleValues.lightPosition
     internal val chromaticAberrationStrength: Float
         get() = inheritedStyleValues.chromaticAberrationStrength
@@ -351,7 +363,7 @@ internal abstract class GlassRuntimeState {
         if (old.edgeSoftness != new.edgeSoftness) {
             markDirty(GlassDirtyFields.EdgeSoftness)
         }
-        if (old.drawExtent != new.drawExtent) {
+        if (old.drawExtent() != new.drawExtent() || old.regularRim != new.regularRim) {
             markDirty(GlassDirtyFields.DrawOutset)
         }
         if (

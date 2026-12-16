@@ -912,52 +912,20 @@ private fun Modifier.glassMaterial(
             is GlassEffect.Regular -> {
                 val backgroundColor = if (isDarkTheme) effect.darkColor else effect.lightColor
                 val tintColor = if (isDarkTheme) effect.darkTint else effect.lightTint
-                val density = LocalDensity.current
-                val direction = LocalLayoutDirection.current
-                // Restore the default tint where Haze fades it without whitening custom tints.
-                val lightTipAlpha = if (!isDarkTheme && tintColor == GlassStyles.RegularLightTint) {
-                    GlassStyles.RegularLightBackdrop.alpha
-                } else {
-                    0f
+                val glassStyle = remember(shape, effect, isDarkTheme) {
+                    GlassStyles.regularSurface(isDarkTheme, tintColor).then {
+                        shape(shape)
+                        backgroundColor(backgroundColor)
+                    }
                 }
-                val regularGlassRim = remember(
-                    shape,
-                    density,
-                    direction,
-                    isDarkTheme,
-                    lightTipAlpha
-                ) {
-                    RegularGlassRim(
-                        shape = shape,
-                        density = density,
-                        layoutDirection = direction,
-                        isDarkTheme = isDarkTheme,
-                        lightTipAlpha = lightTipAlpha
-                    )
-                }
-                val glassStyle = remember(shape, effect, isDarkTheme, regularGlassRim) {
-                    GlassStyles
-                        .regularSurface(
-                            isDarkTheme = isDarkTheme,
-                            regularGlassRim = regularGlassRim
-                        )
-                        .then {
-                            shape(shape)
-                            backgroundColor(backgroundColor)
-                            tint(tintColor)
-                        }
-                }
-                this
-                    .then(regularGlassRim.outerModifier)
-                    .refractiveGlass(
-                        selection = selection,
-                        shape = shape,
-                        glassStyle = glassStyle,
-                        isBackgroundFullyTransparent = backgroundColor.alpha == 0f,
-                        interactionState = interactionState,
-                        isDarkTheme = isDarkTheme
-                    )
-                    .then(regularGlassRim.capsuleModifier)
+                refractiveGlass(
+                    selection = selection,
+                    shape = shape,
+                    glassStyle = glassStyle,
+                    isBackgroundFullyTransparent = backgroundColor.alpha == 0f,
+                    interactionState = interactionState,
+                    isDarkTheme = isDarkTheme
+                )
             }
             GlassEffect.Transparent -> {
                 val glassStyle = remember(shape, isDarkTheme) {

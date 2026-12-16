@@ -672,6 +672,7 @@ internal data class ResolvedGlassStyle(
     val fallbackBaseColor: Color? = null,
     val fallbackColor: Color = Color.Transparent,
     val drawOutsetPx: Float = 0f,
+    val rimMode: GlassRimMode = GlassRimMode.Standard,
     val rimHighlight: GlassRimHighlight = GlassRimHighlight.None,
     val edgeOutline: GlassEdgeOutline = GlassEdgeOutline.None,
 )
@@ -686,6 +687,8 @@ internal fun resolveGlassStyle(
         .finiteOrZero()
         .coerceAtLeast(0f)
     val cornerRadii = effect.shape.resolveCornerRadiiPx(materialSizePx, density, layoutDirection)
+    val rimMode = effect.regularRim?.resolve(materialSizePx, cornerRadii) ?: GlassRimMode.Standard
+    val directHighlight = rimMode == GlassRimMode.Capsule || rimMode == GlassRimMode.CircleFallback
     val alignedLightPosition = effect.lightPosition.resolveLightPosition(
         materialSizePx = materialSizePx,
         layoutDirection = layoutDirection,
@@ -711,7 +714,7 @@ internal fun resolveGlassStyle(
     return ResolvedGlassStyle(
         resolvedOptics = optics,
         specularIntensity = effect.specularIntensity,
-        edgeShadow = effect.edgeShadow,
+        edgeShadow = if (rimMode == GlassRimMode.Capsule) Color.Transparent else effect.edgeShadow,
         ambientResponse = effect.ambientResponse,
         backgroundColor = effect.backgroundColor,
         tint = effect.tint,
@@ -750,22 +753,29 @@ internal fun resolveGlassStyle(
                 alpha = automaticAlpha
             )
         },
-        drawOutsetPx = with(density) { effect.drawExtent.toPx() }.finiteOrZero().coerceAtLeast(0f),
+        drawOutsetPx = with(density) {
+            effect.drawExtent(rimMode).toPx()
+        }.finiteOrZero().coerceAtLeast(0f),
+        rimMode = rimMode,
         // An invisible outline or rim highlight is None, so it neither separates members nor rebuilds the rim.
         edgeOutline = GlassEdgeOutline(
             color = effect.edgeOutlineColor,
             widthPx = with(density) {
-                effect.edgeOutlineWidth.toPx()
+                effect.edgeOutlineWidth(rimMode).toPx()
             }.finiteOrZero().coerceAtLeast(0f),
             topAndBottomStrength = effect.edgeOutlineTopAndBottomStrength,
         ).takeIf { it.isVisible } ?: GlassEdgeOutline.None,
-        rimHighlight = GlassRimHighlight(
-            intensity = effect.rimHighlightIntensity,
-            widthPx = with(density) {
-                effect.rimHighlightWidth.toPx()
-            }.finiteOrZero().coerceAtLeast(0f),
-            sides = effect.rimHighlightSides,
-        ).takeIf { it.isVisible } ?: GlassRimHighlight.None,
+        rimHighlight = if (directHighlight) {
+            GlassRimHighlight.None
+        } else {
+            GlassRimHighlight(
+                intensity = effect.rimHighlightIntensity,
+                widthPx = with(density) {
+                    effect.rimHighlightWidth.toPx()
+                }.finiteOrZero().coerceAtLeast(0f),
+                sides = effect.rimHighlightSides,
+            ).takeIf { it.isVisible } ?: GlassRimHighlight.None
+        },
     ).withAccessibility(
         settings = effect.accessibilitySettings,
         minimumBorderSoftnessPx = defaultEdgeSoftnessPx,

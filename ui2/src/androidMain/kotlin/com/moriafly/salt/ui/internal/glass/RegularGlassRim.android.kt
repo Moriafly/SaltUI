@@ -15,29 +15,31 @@
  * limitations under the License.
  */
 
-package com.moriafly.salt.ui.material
+package com.moriafly.salt.ui.internal.glass
 
 import android.graphics.RuntimeShader
 import android.graphics.RuntimeXfermode
 import android.os.Build
-import androidx.compose.ui.draw.CacheDrawScope
-import androidx.compose.ui.draw.DrawResult
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.nativePaint
 
-internal actual fun createCapsuleRim(
+internal actual fun createRegularGlassRim(
     density: Float,
     isDarkTheme: Boolean,
     lightTipAlpha: Float
-): (CacheDrawScope.() -> DrawResult)? {
+): (Size) -> DrawScope.() -> Unit {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-        return null
+        return { size -> circularRim(size, density, isDarkTheme) }
     }
     val paint = Paint()
     val shader by lazy {
@@ -63,17 +65,19 @@ internal actual fun createCapsuleRim(
     val outlineWidth = if (isDarkTheme) DARK_ROUND_OUTLINE_DP else LIGHT_ROUND_OUTLINE_DP
     val outlineStroke = Stroke(outlineWidth * density)
     val highlightStroke = Stroke(density)
-    return {
+    return { bounds ->
         val stroke = capsuleStroke(
+            size = bounds,
+            density = density,
             paint = paint,
             isDarkTheme = isDarkTheme
         )
         val hardwareStroke by lazy {
-            shader.setFloatUniform("halfSize", size.width / 2f, size.height / 2f)
+            shader.setFloatUniform("halfSize", bounds.width / 2f, bounds.height / 2f)
             paint.shader = shader
             stroke
         }
-        onDrawBehind {
+        val draw: DrawScope.() -> Unit = {
             if (drawContext.canvas.nativeCanvas.isHardwareAccelerated) {
                 hardwareStroke()
             } else {
@@ -94,5 +98,81 @@ internal actual fun createCapsuleRim(
                 }
             }
         }
+        draw
     }
+}
+
+private fun circularRim(
+    size: Size,
+    density: Float,
+    isDarkTheme: Boolean
+): DrawScope.() -> Unit {
+    val outerRadius = size.width / 2f
+    val width = if (isDarkTheme) 2.295f else 1f
+    val stroke = Stroke((width * density).coerceAtMost(outerRadius))
+    val radius = outerRadius - stroke.width / 2f
+    val radialSpan = stroke.width / outerRadius
+    val brush = if (isDarkTheme) {
+        darkCircularRimBrush(outerRadius = outerRadius, radialSpan = radialSpan)
+    } else {
+        lightCircularRimBrush(outerRadius = outerRadius, radialSpan = radialSpan)
+    }
+    return {
+        drawCircle(brush = brush, radius = radius, style = stroke)
+    }
+}
+
+private fun lightCircularRimBrush(
+    outerRadius: Float,
+    radialSpan: Float
+): Brush {
+    // Fade across the stroke, keeping its width constant as the edge curves away from each pole.
+    val light = Brush.verticalGradient(
+        0f to Color.White.copy(alpha = LIGHT_RIM_INTENSITY),
+        1f to Color.White.copy(alpha = 0f),
+        endY = outerRadius,
+        tileMode = TileMode.Mirror
+    )
+    val falloff = Brush.radialGradient(
+        (1f - radialSpan) to Color.White.copy(alpha = 0.4f),
+        1f to Color.White,
+        radius = outerRadius
+    )
+    return Brush.composite(
+        dstBrush = light,
+        srcBrush = falloff,
+        blendMode = BlendMode.DstIn
+    )
+}
+
+private fun darkCircularRimBrush(
+    outerRadius: Float,
+    radialSpan: Float
+): Brush {
+    // Mirror the top half so both poles have the same light and the sides stay quiet.
+    val light = Brush.verticalGradient(
+        0f to Color.White.copy(alpha = 0.405f),
+        0.044f to Color.White.copy(alpha = 0.37f),
+        0.11f to Color.White.copy(alpha = 0.266f),
+        0.24f to Color.White.copy(alpha = 0.211f),
+        0.5f to Color.White.copy(alpha = 0.145f),
+        0.76f to Color.White.copy(alpha = 0.046f),
+        1f to Color.White.copy(alpha = 0.01f),
+        endY = outerRadius,
+        tileMode = TileMode.Mirror
+    )
+    // Scale the bright edge and its faint tail together, including on very small circles.
+    val falloff = Brush.radialGradient(
+        0f to Color.Transparent,
+        (1f - radialSpan) to Color.Transparent,
+        (1f - 0.5882f * radialSpan) to Color.White.copy(alpha = 0.065f),
+        (1f - 0.4576f * radialSpan) to Color.White.copy(alpha = 0.13f),
+        1f to Color.White,
+        radius = outerRadius
+    )
+    return Brush.composite(
+        dstBrush = light,
+        srcBrush = falloff,
+        blendMode = BlendMode.DstIn
+    )
 }

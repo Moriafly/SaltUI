@@ -360,6 +360,16 @@ internal class GlassStyleScope(
         values.edgeShadow = color
     }
 
+    fun regularRim(isDarkTheme: Boolean, lightTipAlpha: Float) {
+        values.regularRim = RegularGlassRim(isDarkTheme, lightTipAlpha)
+        val alpha = if (isDarkTheme) DARK_OUTLINE_ALPHA else LIGHT_OUTLINE_ALPHA
+        edgeOutline(
+            color = Color.Black.copy(alpha = alpha),
+            width = if (isDarkTheme) 0.7.dp else 0.48.dp,
+            topAndBottomStrength = if (isDarkTheme) DARK_POLE_STRENGTH else LIGHT_POLE_STRENGTH
+        )
+    }
+
     /**
      * Sets a thin, fixed-intensity light band drawn just inside the shape's edge, above content.
      *
@@ -613,6 +623,7 @@ internal class GlassStyleValues(
     var interactionPositionAnimationSpec: FiniteAnimationSpec<Offset> =
         GlassDefaults.interactionPositionAnimationSpec,
     var drawOutset: Dp = 0.dp,
+    var regularRim: RegularGlassRim? = null,
     var rimHighlightIntensity: Float = 0f,
     var rimHighlightWidth: Dp = 0.dp,
     var rimHighlightSides: Float = 0f,
@@ -622,8 +633,8 @@ internal class GlassStyleValues(
 )
 
 /** How far Glass draws beyond its shape: the [GlassStyleValues.drawOutset] floor or a visible outline. */
-internal val GlassStyleValues.drawExtent: Dp
-    get() = maxOf(drawOutset, if (edgeOutlineColor.alpha > 0f) edgeOutlineWidth else 0.dp)
+internal fun GlassStyleValues.drawExtent(width: Dp = edgeOutlineWidth): Dp =
+    maxOf(drawOutset, if (edgeOutlineColor.alpha > 0f) width else 0.dp)
 
 internal fun resolveGlassStyleValues(
     localStyle: GlassStyle,

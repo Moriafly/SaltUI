@@ -15,12 +15,12 @@
  * limitations under the License.
  */
 
-package com.moriafly.salt.ui.material
+package com.moriafly.salt.ui.internal.glass
 
-import androidx.compose.ui.draw.CacheDrawScope
-import androidx.compose.ui.draw.DrawResult
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.asComposeShader
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.skiaPaint
 import org.jetbrains.skia.RuntimeEffect
 import org.jetbrains.skia.RuntimeShaderBuilder
@@ -31,13 +31,13 @@ private val capsuleLightBlender by lazy {
     RuntimeEffect.makeForBlender(CAPSULE_LIGHT_BLENDER).use { it.makeBlender(null) }
 }
 
-internal actual fun createCapsuleRim(
+internal actual fun createRegularGlassRim(
     density: Float,
     isDarkTheme: Boolean,
     lightTipAlpha: Float
-): (CacheDrawScope.() -> DrawResult)? {
+): (Size) -> DrawScope.() -> Unit {
     val paint = Paint().apply { skiaPaint.blender = capsuleLightBlender }
-    return {
+    return { size ->
         paint.shader = RuntimeShaderBuilder(capsuleRimEffect)
             .use { builder ->
                 builder.uniform("halfSize", size.width / 2f, size.height / 2f)
@@ -46,10 +46,11 @@ internal actual fun createCapsuleRim(
                 builder.uniform("lightTipAlpha", lightTipAlpha)
                 builder.makeShader().asComposeShader()
             }
-        val stroke = capsuleStroke(
+        capsuleStroke(
+            size = size,
+            density = density,
             paint = paint,
             isDarkTheme = isDarkTheme
         )
-        onDrawBehind(stroke)
     }
 }

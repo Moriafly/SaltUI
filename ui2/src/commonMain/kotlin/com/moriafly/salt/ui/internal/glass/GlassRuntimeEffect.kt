@@ -17,7 +17,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.center
-import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.input.pointer.PointerEvent
@@ -376,6 +375,7 @@ internal class GlassRuntimeEffect() :
 
     private var shouldClipToNodeBoundsCacheValid: Boolean = false
     private var shouldClipToNodeBoundsCache: Boolean = false
+    private var clipCacheRimMode = GlassRimMode.Standard
     private var clipCacheSize: Size = Size.Unspecified
     private var clipCacheDensity: Float = 0f
     private var clipCacheFontScale: Float = 0f
@@ -400,6 +400,8 @@ internal class GlassRuntimeEffect() :
 
     override val observesPointerEvents: Boolean
         get() = super.observesPointerEvents
+
+    private var rimRenderer: RegularGlassRimRenderer? = null
 
     // A software canvas cannot draw the runtime delegate. This draws instead, and the runtime delegate is kept.
     private var softwareDrawDelegate: FallbackGlassDelegate? = null
@@ -463,6 +465,7 @@ internal class GlassRuntimeEffect() :
             softwareDrawDelegate?.release()
         }
         softwareDrawDelegate = null
+        rimRenderer = null
         drawsSoftwareFallback = false
         runtimeShaderIncompatible = false
         needsDelegateSelection = true
@@ -484,6 +487,7 @@ internal class GlassRuntimeEffect() :
             ) {
                 resolvedStyleCache = null
                 shouldClipToNodeBoundsCacheValid = false
+                layerPaddingCacheValid = false
                 context.invalidateLayerBounds()
                 context.invalidateDraw()
             }
@@ -693,16 +697,16 @@ internal class GlassRuntimeEffect() :
             selectDelegateForDraw()
             val selectedDelegate = drawDelegate
             lastDrawDelegateForTest = selectedDelegate
-            try {
-                withMaterialTransform(context) {
+            withMaterialTransform(context) {
+                try {
                     with(selectedDelegate) { draw(context) }
-                }
-            } catch (failure: RuntimeShaderRenderEffectException) {
-                if (!selectedDelegate.usesRuntimeShader) throw failure
-                val fallback = downgradeRuntimeDelegate(context, failure)
-                withMaterialTransform(context) {
+                } catch (failure: RuntimeShaderRenderEffectException) {
+                    if (!selectedDelegate.usesRuntimeShader) throw failure
+                    val fallback = downgradeRuntimeDelegate(context, failure)
                     with(fallback) { draw(context, forceInput = true) }
                 }
+                // Blend the full-resolution rim against the presented glass, before child content.
+                if (resolvedStyleCache?.rimMode == GlassRimMode.Capsule) drawRegularRim()
             }
         } finally {
             resetDirtyTracker()
@@ -737,6 +741,19 @@ internal class GlassRuntimeEffect() :
         val context = this
         withMaterialTransform(context) {
             with(drawDelegate) { drawForeground(context) }
+            if (resolvedStyleCache?.rimMode == GlassRimMode.CircleFallback) drawRegularRim()
+        }
+    }
+
+    private fun DrawScope.drawRegularRim() {
+        val rim = regularRim ?: return
+        val cached = rimRenderer
+        if (cached != null && cached.rim == rim && cached.density == density) {
+            cached.draw(this)
+        } else {
+            val renderer = RegularGlassRimRenderer(rim, density)
+            rimRenderer = renderer
+            renderer.draw(this)
         }
     }
 
@@ -870,6 +887,7 @@ internal class GlassRuntimeEffect() :
         context.coroutineScope.coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
 
     override fun onTrimMemory(level: TrimMemoryLevel) {
+        rimRenderer = null
         attachedContext?.let {
             delegate.onTrimMemory(it, level)
             softwareDrawDelegate?.onTrimMemory(it, level)
@@ -888,13 +906,17 @@ internal class GlassRuntimeEffect() :
         delegate.clearRetainedOutput()
     }
 
-    // Keyed by geometry and re-checked per query. A density or direction change re-places the node,
-    // which recomputes its layer bounds with this answer, so no separate invalidation is needed.
     override fun shouldClipToNodeBounds(): Boolean {
         // Without drawable geometry, keep the node clip rather than risk cropping to the input.
         val context = attachedContext ?: return true
+        if (!context.modifierSize.isDrawable()) return true
+        ensureClipGeometry(context)
+        return shouldClipToNodeBoundsCache
+    }
+
+    // Layer bounds can be queried before a render is prepared. Resolve the rim and clip together.
+    private fun ensureClipGeometry(context: HazeEffectLifecycleScope) {
         val size = context.modifierSize
-        if (!size.isSpecified || size.isEmpty()) return true
         val density = context.requireDensity()
         val layoutDirection = context.currentValueOf(LocalLayoutDirection)
         if (
@@ -918,15 +940,21 @@ internal class GlassRuntimeEffect() :
             clipCacheLayoutDirection = layoutDirection
             shouldClipToNodeBoundsCacheValid = true
         }
-        return shouldClipToNodeBoundsCache
     }
 
     // Resolved as the renderer resolves them, so square clipping matches the drawn corners (#1808).
     private fun updateClipCache(size: Size, density: Density, layoutDirection: LayoutDirection) {
         // Mirrors withAccessibility, which gives Increase Contrast and Show Borders a softened edge.
-        shouldClipToNodeBoundsCache = edgeSoftness > 0.dp ||
-            accessibilitySettings.increaseContrast || accessibilitySettings.showBorders ||
-            !shape.resolveCornerRadiiPx(size, density, layoutDirection).isZero()
+        val softEdge = edgeSoftness > 0.dp ||
+            accessibilitySettings.increaseContrast || accessibilitySettings.showBorders
+        val rim = regularRim
+        val radii = if (rim != null || !softEdge) {
+            shape.resolveCornerRadiiPx(size, density, layoutDirection)
+        } else {
+            CornerRadii.zero
+        }
+        clipCacheRimMode = rim?.resolve(size, radii) ?: GlassRimMode.Standard
+        shouldClipToNodeBoundsCache = softEdge || !radii.isZero()
     }
 
     /** Renders this surface as one that does not cover its node-bound edges, for comparison in tests. */
@@ -1424,9 +1452,15 @@ internal class GlassRuntimeEffect() :
      */
     override fun nodeClipOutsetPx(): Float {
         if (surfaceSnapshot != null) return 0f
-        val density = attachedContext?.requireDensity() ?: return 0f
+        val context = attachedContext ?: return 0f
+        val mode = if (regularRim != null && context.modifierSize.isDrawable()) {
+            ensureClipGeometry(context)
+            clipCacheRimMode
+        } else {
+            GlassRimMode.Standard
+        }
         // A fractional capture origin resamples the material even when only the outline adds padding.
-        return with(density) { ceil(drawExtent.toPx()) }
+        return with(context.requireDensity()) { ceil(drawExtent(mode).toPx()) }
     }
 
     // Output drawn beyond the shape, such as an edge outline, would be lost to a layer cut to the input.
@@ -1493,7 +1527,7 @@ internal class GlassRuntimeEffect() :
         if (fields and GlassDirtyFields.LayerBoundsFlags != 0) {
             layerPaddingCacheValid = false
         }
-        if (fields and GlassDirtyFields.ClipDecisionFlags != 0) {
+        if (fields and (GlassDirtyFields.ClipDecisionFlags or GlassDirtyFields.DrawOutset) != 0) {
             shouldClipToNodeBoundsCacheValid = false
         }
     }

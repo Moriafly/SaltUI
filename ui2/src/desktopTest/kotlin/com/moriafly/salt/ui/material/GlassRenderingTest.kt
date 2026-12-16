@@ -1036,6 +1036,60 @@ class GlassRenderingTest {
     }
 
     @Test
+    fun regularRimDisappearsAndReturnsWithTheSelectedGlassSource() {
+        val selected = mutableStateOf(true)
+        ImageComposeScene(
+            width = SCENE_WIDTH,
+            height = SCENE_HEIGHT,
+            density = Density(3f),
+            coroutineContext = Dispatchers.Unconfined
+        ) {
+            SaltTheme(configs = SaltConfigs.default(isDarkTheme = true)) {
+                val source = rememberGlassSource()
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .glassSource(source, key = "backdrop")
+                            .background(Color.Black)
+                    )
+                    Box(
+                        Modifier
+                            .align(Alignment.Center)
+                            .size(84.dp, 44.dp)
+                            .glass(
+                                source = source,
+                                effect = GlassEffect.Regular(),
+                                sourceKeys = if (selected.value) setOf("backdrop") else emptySet(),
+                                shadow = GlassShadow.None
+                            )
+                    )
+                }
+            }
+        }.use { scene ->
+            var time = 0L
+            for (visible in listOf(true, false, true)) {
+                selected.value = visible
+                repeat(3) {
+                    scene.render(time).close()
+                    time += 16_666_667L
+                }
+                val pixels = scene.pixelsAt(time)
+                val face = pixels[150, 90]
+                for (y in listOf(24, 155)) {
+                    val rim = pixels[150, y]
+                    if (visible) {
+                        assertTrue(face.red > 0f && rim.red > face.red, "Missing glass at y=$y")
+                    } else {
+                        assertEquals(Color.Black, face)
+                        assertEquals(Color.Black, rim, "Stray highlight at y=$y")
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     fun keyedGlassSamplesOnlySelectedLayersOutsideItsAncestors() {
         val wallpaperKey = "wallpaper"
         val listKey = "list"
