@@ -35,7 +35,6 @@ import dev.chrisbanes.haze.InternalHazeApi
 import dev.chrisbanes.haze.MutableRuntimeShaderRenderEffect
 import dev.chrisbanes.haze.PlatformRenderEffect
 import dev.chrisbanes.haze.PlatformRuntimeEffect
-import dev.chrisbanes.haze.Poko
 import dev.chrisbanes.haze.RuntimeShaderUniformProvider
 import dev.chrisbanes.haze.TrimMemoryLevel
 import dev.chrisbanes.haze.asComposeRenderEffect
@@ -2478,8 +2477,7 @@ internal data class GlassRenderEffects(
     val rim: PlatformRenderEffect?,
 )
 
-@Poko
-internal class GlassFusedEffectKey(
+internal data class GlassFusedEffectKey(
     val blur: GlassBlurEffectKey?,
     val depth: Float,
     val optical: GlassOpticalEffectKey,
@@ -2510,8 +2508,7 @@ internal fun GlassFusedEffectKey.matches(
     this.backdropBackground == backdropBackground &&
     this.backdropMergedBackground == backdropMergedBackground
 
-@Poko
-internal class GlassDepthInputKey(
+internal data class GlassDepthInputKey(
     val blur: GlassBlurEffectKey?,
     val depth: Float,
     val interactionOptics: Boolean = false,

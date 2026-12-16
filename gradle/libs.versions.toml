@@ -13,7 +13,6 @@ jna = "5.18.1"
 maven-publish = "0.36.0"
 kotlinx-atomicfu = "0.29.0"
 haze = "2.2.0"
-poko = "0.23.2"
 collection = "1.5.0"
 graphics-shapes = "1.0.1"
 lifecycle = "2.11.0"
@@ -67,7 +66,6 @@ android-kotlin-multiplatform-library = { id = "com.android.kotlin.multiplatform.
 compose-multiplatform = { id = "org.jetbrains.compose", version.ref = "compose-multiplatform" }
 vanniktech-maven-publish = { id = "com.vanniktech.maven.publish", version.ref = "maven-publish" }
 kotlinx-atomicfu = { id  = "org.jetbrains.kotlinx.atomicfu", version.ref = "kotlinx-atomicfu" }
-poko = { id = "dev.drewhamilton.poko", version.ref = "poko" }
 kover = { id = "org.jetbrains.kotlinx.kover", version.ref = "kover" }
 
 [bundles]

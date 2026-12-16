@@ -41,7 +41,6 @@ import dev.chrisbanes.haze.HazeEffectSurface
 import dev.chrisbanes.haze.HazeEffectSurfaceOwner
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeLogger
-import dev.chrisbanes.haze.Poko
 import dev.chrisbanes.haze.drawHazeEffectSurfaces
 import dev.chrisbanes.haze.trace
 import kotlinx.coroutines.Job
@@ -133,8 +132,7 @@ internal fun Modifier.saltGlassContainer(
 
 internal object GlassContainerTraversalKey
 
-@Poko
-internal class GlassContainerElement(
+internal data class GlassContainerElement(
     val mergeDistance: Dp,
     val scrollState: ScrollableState?,
     val memberTransitionSpec: FiniteAnimationSpec<Float>,

@@ -24,7 +24,6 @@ import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.InternalHazeApi
-import dev.chrisbanes.haze.Poko
 
 /**
  * A [ProvidableCompositionLocal] which provides inherited Glass appearance.
@@ -593,7 +592,6 @@ private fun validateLightPositionBiases(horizontalBias: Float, verticalBias: Flo
     requireFinite("lightPosition.verticalBias", verticalBias)
 }
 
-@Poko
 internal class GlassStyleValues(
     var shape: CornerBasedShape = GlassDefaults.continuousShape,
     var optics: GlassOptics = GlassOptics.regular,

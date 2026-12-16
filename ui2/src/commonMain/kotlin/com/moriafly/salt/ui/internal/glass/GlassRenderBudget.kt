@@ -8,7 +8,6 @@ package com.moriafly.salt.ui.internal.glass
 
 import androidx.compose.ui.unit.IntSize
 import dev.chrisbanes.haze.InternalHazeApi
-import dev.chrisbanes.haze.Poko
 
 internal const val MAX_GLASS_LAYER_DIMENSION_PX: Int = 4096
 internal const val MAX_GLASS_RETAINED_PIXELS: Long = 16_777_216L
@@ -43,8 +42,7 @@ internal fun IntSize.fitsGlassLayerBudget(): Boolean =
         height in 1..MAX_GLASS_LAYER_DIMENSION_PX &&
         width.toLong() * height.toLong() <= MAX_GLASS_RETAINED_PIXELS
 
-@Poko
-internal class GlassRetainedLayerPlan(
+internal data class GlassRetainedLayerPlan(
     val layers: List<GlassRetainedLayer>,
     val allowsEmpty: Boolean = false,
 ) {

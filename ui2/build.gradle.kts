@@ -24,7 +24,6 @@ plugins {
     alias(libs.plugins.android.kotlin.multiplatform.library)
     alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.vanniktech.maven.publish)
-    alias(libs.plugins.poko)
     alias(libs.plugins.kover)
     `maven-publish`
 }
@@ -46,10 +45,6 @@ tasks.withType<Test>().configureEach {
     testLogging {
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
-}
-
-poko {
-    pokoAnnotation.set("dev/chrisbanes/haze/Poko")
 }
 
 kover {

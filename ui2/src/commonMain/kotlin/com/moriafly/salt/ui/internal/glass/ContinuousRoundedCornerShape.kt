@@ -17,7 +17,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.InternalHazeApi
-import dev.chrisbanes.haze.Poko
 
 /**
  * A rounded-rectangle shape with continuous corners, like SwiftUI's
@@ -166,8 +165,7 @@ internal class ContinuousRoundedCornerShape(
         "topEnd = $topEnd, bottomEnd = $bottomEnd, bottomStart = $bottomStart, smoothing = $smoothing)"
 }
 
-@Poko
-private class InterpolatedCornerSize(
+private data class InterpolatedCornerSize(
     val start: CornerSize,
     val end: CornerSize,
     val fraction: Float,

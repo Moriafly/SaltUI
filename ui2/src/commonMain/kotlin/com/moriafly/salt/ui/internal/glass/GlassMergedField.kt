@@ -11,7 +11,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import dev.chrisbanes.haze.InternalHazeApi
-import dev.chrisbanes.haze.Poko
 import dev.chrisbanes.haze.RuntimeShaderUniformProvider
 
 internal const val MAX_GLASS_MERGED_MEMBERS = 4
@@ -169,8 +168,7 @@ internal fun List<GlassMergedMember>.withExactCorners(): List<GlassMergedMember>
  * members bridge while their gap is under half the merge distance. Optics are resolved for
  * [opticalSize] rather than the layer size.
  */
-@Poko
-internal class GlassMergedField(
+internal data class GlassMergedField(
     val members: List<GlassMergedMember>,
     val mergeDistancePx: Float,
     val opticalSize: Size,

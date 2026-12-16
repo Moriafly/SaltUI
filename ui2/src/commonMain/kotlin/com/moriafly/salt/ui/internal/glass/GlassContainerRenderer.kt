@@ -18,13 +18,11 @@ import dev.chrisbanes.haze.HazeConfiguredEffectSurface
 import dev.chrisbanes.haze.HazeEffectFactory
 import dev.chrisbanes.haze.HazeEffectSurface
 import dev.chrisbanes.haze.HazePerformanceMode
-import dev.chrisbanes.haze.Poko
 import dev.chrisbanes.haze.trace
 import kotlin.math.ceil
 
 /** Evaluated values, never a Style block that could read the owner's context. */
-@Poko
-internal class GlassSurfaceSnapshot(
+internal data class GlassSurfaceSnapshot(
     val key: GlassMergeKey,
     val material: ResolvedGlassStyle,
     val field: GlassMergedField,

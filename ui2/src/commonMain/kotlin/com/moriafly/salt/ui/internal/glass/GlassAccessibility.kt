@@ -11,7 +11,6 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.isSpecified
 import dev.chrisbanes.haze.InternalHazeApi
-import dev.chrisbanes.haze.Poko
 
 /**
  * Semantic accessibility preferences that change how Glass separates itself from its content.
@@ -20,8 +19,7 @@ import dev.chrisbanes.haze.Poko
  * their platform settings to this value and provide it to the subtree that renders Glass.
  */
 @Immutable
-@Poko
-internal class GlassAccessibilitySettings(
+internal data class GlassAccessibilitySettings(
     /**
      * Makes Glass materials more opaque by fully diffusing a stronger blur, so content behind them
      * is less legible. Fallback rendering uses an opaque base that follows the system appearance
@@ -54,19 +52,6 @@ internal class GlassAccessibilitySettings(
             "reducedTransparencyFallbackColor must be specified and opaque"
         }
     }
-
-    /** Returns a copy of these settings with the given values replaced. */
-    fun copy(
-        reduceTransparency: Boolean = this.reduceTransparency,
-        increaseContrast: Boolean = this.increaseContrast,
-        showBorders: Boolean = this.showBorders,
-        reducedTransparencyFallbackColor: Color? = this.reducedTransparencyFallbackColor,
-    ): GlassAccessibilitySettings = GlassAccessibilitySettings(
-        reduceTransparency = reduceTransparency,
-        increaseContrast = increaseContrast,
-        showBorders = showBorders,
-        reducedTransparencyFallbackColor = reducedTransparencyFallbackColor,
-    )
 }
 
 /** Accessibility preferences inherited by Glass nodes in this composition subtree. */

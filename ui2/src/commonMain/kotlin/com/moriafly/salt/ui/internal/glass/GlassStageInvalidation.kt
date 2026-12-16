@@ -12,7 +12,6 @@ import androidx.compose.ui.graphics.Color
 import dev.chrisbanes.haze.HazeEffectInputSnapshot
 import dev.chrisbanes.haze.HazeEffectRuntimeDrawScope
 import dev.chrisbanes.haze.InternalHazeApi
-import dev.chrisbanes.haze.Poko
 
 /** Inputs consumed by the retained Glass rendering stages. */
 internal data class GlassStageInputs(
@@ -129,8 +128,7 @@ private fun stageInvalidation(
     GlassStageInvalidation.None
 }
 
-@Poko
-internal class GlassRuntimeSourceSnapshot(
+internal data class GlassRuntimeSourceSnapshot(
     val captureScale: Float,
     val layerSize: Size,
     val layerOffset: Offset,

@@ -14,7 +14,6 @@ import dev.chrisbanes.haze.HazeEffectRenderer
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazePerformanceMode
 import dev.chrisbanes.haze.LocalHazePerformanceMode
-import dev.chrisbanes.haze.Poko
 import dev.chrisbanes.haze.hazeEffect
 
 /**
@@ -47,8 +46,7 @@ internal fun Modifier.saltGlass(
         )
 }
 
-@Poko
-internal class GlassNodeConfiguration(
+internal data class GlassNodeConfiguration(
     val style: GlassStyle,
     val performanceMode: HazePerformanceMode? = null,
     val interactionSource: InteractionSource?,

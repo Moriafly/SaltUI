@@ -16,7 +16,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import dev.chrisbanes.haze.HazeEffectContentTransform
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.InternalHazeApi
-import dev.chrisbanes.haze.Poko
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.hypot
@@ -125,21 +124,18 @@ internal fun GlassMemberSnapshot.isGroupedWith(other: GlassMemberSnapshot): Bool
  * [groups] partitions the cluster into drawn units: a Glass group is one unit, every other member
  * a singleton unit. [members] is the flat, registration-ordered list of them.
  */
-@Poko
-internal class GlassCluster(
+internal data class GlassCluster(
     val groups: List<List<GlassMemberSnapshot>>
 ) {
     val members: List<GlassMemberSnapshot> = groups.flatten()
 }
 
-@Poko
-internal class GlassClusterOverflow(
+internal data class GlassClusterOverflow(
     val members: List<Any>,
     val excessCount: Int
 )
 
-@Poko
-internal class GlassClusterModel(
+internal data class GlassClusterModel(
     val surfaces: List<GlassCluster>,
     val opticalSize: Size?,
     val overflow: List<GlassClusterOverflow>,

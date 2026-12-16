@@ -10,7 +10,6 @@ plugins {
     alias(libs.plugins.compose.multiplatform) apply false
     alias(libs.plugins.vanniktech.maven.publish) apply false
     alias(libs.plugins.kotlinx.atomicfu) apply false
-    alias(libs.plugins.poko) apply false
     alias(libs.plugins.kover) apply false
 }
 

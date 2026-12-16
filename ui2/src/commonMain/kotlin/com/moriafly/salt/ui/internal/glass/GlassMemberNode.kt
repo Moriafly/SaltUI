@@ -20,13 +20,11 @@ import androidx.compose.ui.platform.InspectorInfo
 import dev.chrisbanes.haze.HazeEffectFactory
 import dev.chrisbanes.haze.HazeEffectSurface
 import dev.chrisbanes.haze.HazeInput
-import dev.chrisbanes.haze.Poko
 
 /**
  * Connects the adjacent traversal and effect nodes without giving Glass a core node handle.
  * Equal by [input] and [expandLayerBounds] only: a re-created modifier hands over the live connection instead of reconnecting.
  */
-@Poko
 internal class GlassMemberBinding(
     val input: HazeInput,
     val expandLayerBounds: Boolean
@@ -40,6 +38,17 @@ internal class GlassMemberBinding(
     private var publishedAlpha = Float.NaN
     var maxRefractionMultiplier: Float = 1f
         private set
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is GlassMemberBinding) return false
+        return input == other.input && expandLayerBounds == other.expandLayerBounds
+    }
+
+    override fun hashCode(): Int = 31 * input.hashCode() + expandLayerBounds.hashCode()
+
+    override fun toString(): String =
+        "GlassMemberBinding(input=$input, expandLayerBounds=$expandLayerBounds)"
 
     fun publish(
         runtime: GlassRuntimeEffect,
@@ -99,8 +108,7 @@ internal class GlassMemberBinding(
 }
 
 /** Updates whenever the effect configuration does, so both nodes always hold the same binding. */
-@Poko
-internal class GlassMemberElement(
+internal data class GlassMemberElement(
     val binding: GlassMemberBinding,
     val configuration: GlassNodeConfiguration,
     val factory: HazeEffectFactory<GlassNodeConfiguration>,

@@ -11,7 +11,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.InternalHazeApi
-import dev.chrisbanes.haze.Poko
 
 /**
  * The optical response used to render a Glass material.
@@ -28,8 +27,7 @@ import dev.chrisbanes.haze.Poko
  * To adjust a built-in look, start from `GlassOptics.regular.copy(...)`.
  */
 @Immutable
-@Poko
-internal class GlassOptics(
+internal data class GlassOptics(
     /** Finite refraction strength in the inclusive range `0f..1f`. */
     val refractionStrength: Float = 0.7f,
     /**
@@ -133,29 +131,6 @@ internal class GlassOptics(
             requireSpecifiedFiniteNonNegative("blurRadius", value)
         }
     }
-
-    /** Returns a copy of these optics with the given values replaced. */
-    fun copy(
-        refractionStrength: Float = this.refractionStrength,
-        refractionHeightFraction: Float = this.refractionHeightFraction,
-        refractionDisplacement: Dp = this.refractionDisplacement,
-        depth: OpticalSizeValue<Float> = this.depth,
-        blurRadius: OpticalSizeValue<Dp> = this.blurRadius,
-        progressive: HazeProgressive? = this.progressive,
-        refractionFoldStrength: Float = this.refractionFoldStrength,
-        refractionDetailIntensity: Float = this.refractionDetailIntensity,
-        refractionProfile: RefractionProfile = this.refractionProfile,
-    ): GlassOptics = GlassOptics(
-        refractionStrength = refractionStrength,
-        refractionHeightFraction = refractionHeightFraction,
-        refractionDisplacement = refractionDisplacement,
-        depth = depth,
-        blurRadius = blurRadius,
-        progressive = progressive,
-        refractionFoldStrength = refractionFoldStrength,
-        refractionDetailIntensity = refractionDetailIntensity,
-        refractionProfile = refractionProfile,
-    )
 }
 
 private inline fun <T> requireSizeValue(
