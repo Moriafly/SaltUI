@@ -21,6 +21,8 @@ import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shader
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -28,11 +30,20 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.nativeCanvas
 
-internal actual fun createCapsuleRim(density: Float): (DrawScope.() -> Unit)? {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
+internal actual fun createCapsuleRim(
+    density: Float,
+    isDarkTheme: Boolean
+): (DrawScope.() -> Unit)? {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+        return null
+    }
     val brush = object : ShaderBrush() {
         private val shader by lazy {
-            RuntimeShader(CAPSULE_RIM_SHADER).apply { setFloatUniform("density", density) }
+            RuntimeShader(CAPSULE_RIM_SHADER)
+                .apply {
+                    setFloatUniform("density", density)
+                    setFloatUniform("dark", if (isDarkTheme) 1f else 0f)
+                }
         }
 
         override fun createShader(size: Size): Shader {
@@ -40,18 +51,33 @@ internal actual fun createCapsuleRim(density: Float): (DrawScope.() -> Unit)? {
             return shader
         }
     }
-    val fallback by lazy { glassRimBrush(isDarkTheme = true) }
-    val stroke = Stroke(density)
+    val highlightBrush by lazy { glassRimBrush(isDarkTheme) }
+    val outlineBrush by lazy {
+        val alpha = if (isDarkTheme) DARK_OUTLINE_ALPHA else LIGHT_OUTLINE_ALPHA
+        val strength = if (isDarkTheme) DARK_POLE_STRENGTH else LIGHT_POLE_STRENGTH
+        val pole = Color.Black.copy(alpha = alpha * strength)
+        Brush.verticalGradient(listOf(pole, Color.Black.copy(alpha = alpha), pole))
+    }
+    val outlineWidth = if (isDarkTheme) DARK_ROUND_OUTLINE_DP else LIGHT_ROUND_OUTLINE_DP
+    val outlineStroke = Stroke(outlineWidth * density)
+    val highlightStroke = Stroke(density)
     return {
         if (drawContext.canvas.nativeCanvas.isHardwareAccelerated) {
-            drawRect(brush)
+            drawCapsuleRim(brush)
         } else {
             // Software canvases cannot draw RuntimeShader, including bitmap captures of a View.
-            inset(minOf(stroke.width, size.height) / 2f) {
+            inset(-outlineStroke.width / 2f) {
                 drawRoundRect(
-                    brush = fallback,
+                    brush = outlineBrush,
                     cornerRadius = CornerRadius(size.height / 2f),
-                    style = stroke
+                    style = outlineStroke
+                )
+            }
+            inset(minOf(highlightStroke.width, size.height) / 2f) {
+                drawRoundRect(
+                    brush = highlightBrush,
+                    cornerRadius = CornerRadius(size.height / 2f),
+                    style = highlightStroke
                 )
             }
         }

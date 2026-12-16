@@ -35,7 +35,16 @@ import dev.chrisbanes.haze.glass.GlassDefaults
 import dev.chrisbanes.haze.glass.GlassStyle
 import dev.chrisbanes.haze.glass.OpticalSizeValue
 
-private const val LIGHT_RIM_INTENSITY = 0.7f
+// Haze and the capsule shader use the same lighting and round-end outline widths.
+internal const val LIGHT_RIM_INTENSITY = 0.7f
+internal const val LIGHT_ROUND_OUTLINE_DP = 0.46f
+internal const val DARK_ROUND_OUTLINE_DP = 0.5f
+internal const val LIGHT_OUTLINE_ALPHA = 0.3f
+internal const val DARK_OUTLINE_ALPHA = 0.6f
+internal const val LIGHT_POLE_STRENGTH = 0.28f
+internal const val DARK_POLE_STRENGTH = 0.1f
+internal const val LIGHT_EDGE_SHADOW_ALPHA = 0.04f
+internal const val DARK_EDGE_SHADOW_ALPHA = 0.32f
 
 internal object GlassStyles {
     const val DARK_CONTRAST = 0.08f
@@ -61,10 +70,36 @@ internal object GlassStyles {
         )
     }
 
-    fun regularSurface(isDarkTheme: Boolean): GlassStyle = regular(isDarkTheme).then {
-        contrast(0f)
-        whitePoint(regularWhitePoint(isDarkTheme))
-    }
+    fun regularSurface(
+        isDarkTheme: Boolean,
+        regularGlassRim: RegularGlassRim
+    ): GlassStyle = regular(isDarkTheme)
+        .then {
+            if (regularGlassRim.drawsCapsuleRim) {
+                // Draw the whole rim on one curve, including its inner shadow.
+                edgeOutline(color = Color.Transparent, width = 0.dp)
+                edgeShadow(Color.Transparent)
+            } else {
+                // Keep the second pixel partially covered at 3x on round ends.
+                val width = when {
+                    !regularGlassRim.hasRoundEnds -> if (isDarkTheme) 0.7.dp else 0.48.dp
+                    isDarkTheme -> DARK_ROUND_OUTLINE_DP.dp
+                    else -> LIGHT_ROUND_OUTLINE_DP.dp
+                }
+                val alpha = if (isDarkTheme) DARK_OUTLINE_ALPHA else LIGHT_OUTLINE_ALPHA
+                val strength = if (isDarkTheme) DARK_POLE_STRENGTH else LIGHT_POLE_STRENGTH
+                edgeOutline(
+                    color = Color.Black.copy(alpha = alpha),
+                    width = width,
+                    topAndBottomStrength = strength
+                )
+            }
+            if (regularGlassRim.replacesHighlight) {
+                rimHighlight(intensity = 0f, width = 0.dp, sides = 0f)
+            }
+            contrast(0f)
+            whitePoint(regularWhitePoint(isDarkTheme))
+        }
 
     fun transparent(isDarkTheme: Boolean): GlassStyle = base(isDarkTheme).then {
         tint(Color.Transparent)
@@ -98,22 +133,12 @@ internal object GlassStyles {
         fallbackColor(Color.Transparent)
         // Use SaltTheme for SaltUI's lighting and tone adjustments.
         if (isDarkTheme) {
-            edgeOutline(
-                color = Color.Black.copy(alpha = 0.6f),
-                width = 0.7.dp,
-                topAndBottomStrength = 0.1f
-            )
-            edgeShadow(Color.Black.copy(alpha = 0.32f))
+            edgeShadow(Color.Black.copy(alpha = DARK_EDGE_SHADOW_ALPHA))
             ambientResponse(0.08f)
             contrast(DARK_CONTRAST)
             whitePoint(-0.22f)
         } else {
-            edgeOutline(
-                color = Color.Black.copy(alpha = 0.30f),
-                width = 0.48.dp,
-                topAndBottomStrength = 0.28f
-            )
-            edgeShadow(Color.Black.copy(alpha = 0.04f))
+            edgeShadow(Color.Black.copy(alpha = LIGHT_EDGE_SHADOW_ALPHA))
             ambientResponse(GlassDefaults.ambientResponse)
             contrast(GlassDefaults.contrast)
             whitePoint(GlassDefaults.whitePoint)

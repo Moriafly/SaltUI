@@ -28,13 +28,18 @@ import org.jetbrains.skia.impl.use
 
 private val capsuleRimEffect by lazy { RuntimeEffect.makeForShader(CAPSULE_RIM_SHADER) }
 
-internal actual fun createCapsuleRim(density: Float): (DrawScope.() -> Unit)? {
+internal actual fun createCapsuleRim(
+    density: Float,
+    isDarkTheme: Boolean
+): (DrawScope.() -> Unit)? {
     val brush = object : ShaderBrush() {
-        override fun createShader(size: Size): Shader = RuntimeShaderBuilder(capsuleRimEffect).use {
-            it.uniform("halfSize", size.width / 2f, size.height / 2f)
-            it.uniform("density", density)
-            it.makeShader().asComposeShader()
-        }
+        override fun createShader(size: Size): Shader = RuntimeShaderBuilder(capsuleRimEffect)
+            .use { builder ->
+                builder.uniform("halfSize", size.width / 2f, size.height / 2f)
+                builder.uniform("density", density)
+                builder.uniform("dark", if (isDarkTheme) 1f else 0f)
+                builder.makeShader().asComposeShader()
+            }
     }
-    return { drawRect(brush) }
+    return { drawCapsuleRim(brush) }
 }

@@ -914,7 +914,7 @@ private fun Modifier.glassMaterial(
                 val tintColor = if (isDarkTheme) effect.darkTint else effect.lightTint
                 val density = LocalDensity.current
                 val direction = LocalLayoutDirection.current
-                val rim = remember(shape, density, direction, isDarkTheme) {
+                val regularGlassRim = remember(shape, density, direction, isDarkTheme) {
                     RegularGlassRim(
                         shape = shape,
                         density = density,
@@ -922,18 +922,20 @@ private fun Modifier.glassMaterial(
                         isDarkTheme = isDarkTheme
                     )
                 }
-                val glassStyle = remember(shape, effect, isDarkTheme, rim) {
-                    GlassStyles.regularSurface(isDarkTheme).then {
-                        shape(shape)
-                        backgroundColor(backgroundColor)
-                        tint(tintColor)
-                        if (rim.replacesHighlight) {
-                            rimHighlight(intensity = 0f, width = 0.dp, sides = 0f)
+                val glassStyle = remember(shape, effect, isDarkTheme, regularGlassRim) {
+                    GlassStyles
+                        .regularSurface(
+                            isDarkTheme = isDarkTheme,
+                            regularGlassRim = regularGlassRim
+                        )
+                        .then {
+                            shape(shape)
+                            backgroundColor(backgroundColor)
+                            tint(tintColor)
                         }
-                    }
                 }
                 this
-                    .then(rim.modifier)
+                    .then(regularGlassRim.modifier)
                     .refractiveGlass(
                         selection = selection,
                         shape = shape,

@@ -26,7 +26,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSimple
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.onSizeChanged
@@ -43,30 +46,39 @@ internal class RegularGlassRim(
 ) {
     private var size by mutableStateOf(IntSize.Zero)
 
-    private val capsuleRim by lazy { createCapsuleRim(density.density) }
+    private val capsuleRim by lazy {
+        createCapsuleRim(
+            density = density.density,
+            isDarkTheme = isDarkTheme
+        )
+    }
 
     // Haze observes the rim choice, so a width change alone need not invalidate its style.
     private val kind by derivedStateOf(structuralEqualityPolicy()) {
         val measured = size
-        val square = measured.width == measured.height
-        val needsCapsuleRim = isDarkTheme && measured.width > measured.height
         when {
-            measured.height <= 0 || (!square && !needsCapsuleRim) -> Kind.Material
+            measured.width <= 0 || measured.height <= 0 -> Kind.Material
             !shape.hasRoundEnds(measured, layoutDirection, density) -> Kind.Material
-            square -> Kind.Circle
-            capsuleRim != null -> Kind.Capsule
-            else -> Kind.Material
+            measured.width == measured.height -> Kind.Circle
+            measured.width > measured.height && capsuleRim != null -> Kind.Capsule
+            else -> Kind.RoundMaterial
         }
     }
 
-    val replacesHighlight: Boolean
+    val hasRoundEnds: Boolean
         get() = kind != Kind.Material
+
+    val drawsCapsuleRim: Boolean
+        get() = kind == Kind.Capsule
+
+    val replacesHighlight: Boolean
+        get() = kind == Kind.Circle || kind == Kind.Capsule
 
     val modifier: Modifier = Modifier
         .onSizeChanged { size = it }
         .drawWithCache {
             when (kind) {
-                Kind.Material -> onDrawWithContent { drawContent() }
+                Kind.Material, Kind.RoundMaterial -> onDrawWithContent { drawContent() }
                 Kind.Circle -> drawCircularRim(isDarkTheme)
                 Kind.Capsule -> {
                     val drawCapsule = checkNotNull(capsuleRim)
@@ -88,48 +100,88 @@ internal class RegularGlassRim(
         }
         val outline = createOutline(size.toSize(), layoutDirection, density)
         val bounds = (outline as? Outline.Rounded)?.roundRect ?: return false
-        // Measurement may round a fractional height up to the next pixel.
-        val minRadius = (size.height - 1) * 0.5f
+        // Measurement may round a fractional dimension up to the next pixel.
+        val minRadius = (minOf(size.width, size.height) - 1) * 0.5f
         return bounds.isSimple && bounds.topLeftCornerRadius.x >= minRadius
     }
 
     private enum class Kind {
         Material,
+        RoundMaterial,
         Circle,
         Capsule
     }
 }
 
-internal expect fun createCapsuleRim(density: Float): (DrawScope.() -> Unit)?
+internal expect fun createCapsuleRim(
+    density: Float,
+    isDarkTheme: Boolean
+): (DrawScope.() -> Unit)?
 
-// Distance to the capsule clips the light. A separate, smooth normal lets the light turn
-// gradually through the join without moving the silhouette, shadow or hit target.
+internal fun DrawScope.drawCapsuleRim(brush: Brush) {
+    if (size.width <= size.height || size.height <= 0f) {
+        return
+    }
+    val outset = maxOf(LIGHT_ROUND_OUTLINE_DP, DARK_ROUND_OUTLINE_DP) * density + 0.5f
+    drawRect(
+        brush = brush,
+        topLeft = Offset(-outset, -outset),
+        size = Size(size.width + 2f * outset, size.height + 2f * outset)
+    )
+}
+
+// The two sides of the rim share one signed distance. The join starts turning before
+// the tangent, while the outermost points of each cap stay on the original circle.
 internal const val CAPSULE_RIM_SHADER = """
     uniform float2 halfSize;
     uniform float density;
+    uniform float dark;
 
     half4 main(float2 xy) {
         float2 p = xy - halfSize;
         float radius = halfSize.y;
         float x = abs(p.x) - (halfSize.x - radius);
-        float depth = radius - length(float2(max(x, 0.0), p.y));
-        if (depth <= -0.5 || depth > 14.0 * density) return half4(0.0);
 
-        float span = 0.68 * radius;
+        // The integral of smoothstep matches the first two derivatives at both joins.
+        float span = min(0.9 * radius, halfSize.x - radius);
         float t = clamp((x + span) / (2.0 * span), 0.0, 1.0);
-        float arcX = x <= -span ? 0.0 : (x >= span ? x : span * t * t);
+        float arcX = x >= span ? x : span * t * t * t * (2.0 - t);
         float arcLength = max(length(float2(arcX, p.y)), 0.001);
-        float2 normal = float2(arcX * t, p.y) / arcLength;
+        float width = mix($LIGHT_ROUND_OUTLINE_DP, $DARK_ROUND_OUTLINE_DP, dark) * density;
+        float reach = dark < 0.5 ? max(density, 2.0) : 14.0 * density;
+        if (arcLength >= radius + width + 0.5 || arcLength < radius - reach) return half4(0.0);
+
+        float slope = t * t * (3.0 - 2.0 * t);
+        float2 normal = float2(arcX * slope, p.y) / arcLength;
         float normalLength = max(length(normal), 0.001);
         float distance = (radius - arcLength) / normalLength;
-        float inset = max(distance / density, 0.0);
+        float vertical = abs(normal.y) / normalLength;
+        float inside = clamp(distance + 0.5, 0.0, 1.0);
+        float outside = clamp(distance + width + 0.5, 0.0, 1.0) - inside;
+        float alpha = mix($LIGHT_OUTLINE_ALPHA, $DARK_OUTLINE_ALPHA, dark);
+        float pole = mix($LIGHT_POLE_STRENGTH, $DARK_POLE_STRENGTH, dark);
+        float outline = outside * alpha * mix(1.0, pole, vertical * vertical);
 
-        float top = 0.33 * max(1.0 - inset / 1.16, 0.0) + 0.086 * exp(-inset / 1.7);
-        float side = 0.16 * max(1.0 - inset / 0.98, 0.0);
-        float light = mix(side, top, pow(abs(normal.y) / normalLength, 2.9));
-        float u = x / radius;
-        float shoulder = smoothstep(-0.63, 0.10, u) * (1.0 - smoothstep(0.34, 0.81, u));
-        light *= 1.0 - 0.28 * shoulder;
-        return half4(light * smoothstep(-0.56, 0.56, distance) * smoothstep(-0.5, 0.5, depth));
+        float light;
+        if (dark < 0.5) {
+            float band = 1.0 - smoothstep(max(density - 2.0, 0.0), density, distance);
+            light = $LIGHT_RIM_INTENSITY * band * vertical * vertical * inside;
+        } else {
+            float inset = max(distance / density, 0.0);
+            float top = 0.33 * max(1.0 - inset / 1.16, 0.0) + 0.086 * exp(-inset / 1.7);
+            float side = 0.16 * max(1.0 - inset / 0.98, 0.0);
+            light = mix(side, top, pow(vertical, 2.9));
+            float u = x / radius;
+            float shoulder = smoothstep(-0.63, 0.10, u) * (1.0 - smoothstep(0.34, 0.81, u));
+            light *= 1.0 - 0.28 * shoulder;
+            light *= inside;
+        }
+        float v = clamp(distance / max(density, 2.0), 0.0, 1.0);
+        float fade = v * v * v * (v * (v * 6.0 - 15.0) + 10.0);
+        // Ease the inner shadow at each tip so it doesn't read as a second stroke.
+        float strength = mix($LIGHT_EDGE_SHADOW_ALPHA, $DARK_EDGE_SHADOW_ALPHA, dark);
+        float falloff = mix(0.5, 1.0, smoothstep(0.0, 0.6, vertical));
+        float shadow = strength * falloff * (1.0 - fade) * (inside - light);
+        return half4(light, light, light, light + shadow + outline);
     }
 """

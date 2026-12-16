@@ -160,6 +160,36 @@ class GlassRenderingTest {
     }
 
     @Test
+    fun roundGlassSidesFadeWithoutASecondSolidColumn() {
+        val sizes = listOf(DpSize(52.dp, 52.dp), DpSize(164.dp, 52.dp), DpSize(52.dp, 136.dp))
+        for (dark in listOf(false, true)) {
+            for (size in sizes) {
+                val pixels = renderRoundGlassAt3x(
+                    isDarkTheme = dark,
+                    surfaceSize = size,
+                    backdrop = Color.White
+                )
+                val center = pixels.height / 2
+                val left = ROUND_GLASS_PADDING_PX
+                val right = pixels.width - left - 1
+                for ((edge, direction) in listOf(left to -1, right to 1)) {
+                    // Measure against the adjacent shadow. A thin outline on a 3x display
+                    // covers one pixel and only part of the second at the tangent.
+                    fun shade(distance: Int) = pixels[edge + direction * distance, center].red
+
+                    val outside = shade(4)
+                    val first = outside - shade(1)
+                    val second = outside - shade(2)
+                    val context = "size=$size, dark=$dark, x=$edge"
+                    assertTrue(first > 0.2f, "Missing side at $context")
+                    assertTrue(second in (first * 0.25f)..(first * 0.6f), "Thick side at $context")
+                    assertEquals(outside, shade(3), absoluteTolerance = 0.02f, message = context)
+                }
+            }
+        }
+    }
+
+    @Test
     fun lightGlassKeepsAFaintVisibleEdgeOnWhiteAndLightGray() {
         for (backdrop in listOf(Color.White, Color(0xFFF2F2F2))) {
             val pixels = renderGlass(isDarkTheme = false, surfaceSize = DpSize(44.dp, 44.dp)) {
@@ -387,6 +417,61 @@ class GlassRenderingTest {
                         peak in (flat - 0.12f)..(flat + 0.01f),
                         "Uneven shoulder: $peak, $flat"
                     )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun horizontalCapsuleHighlightsTurnGraduallyBeforeAllFourJoins() {
+        for (dark in listOf(false, true)) {
+            val pixels = renderRoundGlassAt3x(
+                isDarkTheme = dark,
+                surfaceSize = DpSize(164.dp, 52.dp),
+                backdrop = Color(0xFF202020)
+            )
+
+            val top = ROUND_GLASS_PADDING_PX
+            val bottom = pixels.height - top - 1
+            val leftJoin = pixels.height / 2
+            val rightJoin = pixels.width - leftJoin - 1
+            for (y in listOf(top, bottom)) {
+                for ((join, inward) in listOf(leftJoin to 1, rightJoin to -1)) {
+                    // Follow the outer row from each tangent towards the straight edge.
+                    val row = (0..40).map { pixels[join + it * inward, y].green }
+                    val context = "dark=$dark, join=($join, $y)"
+                    assertTrue(row[8] > row.first() + 0.06f, "Abrupt turn at $context")
+                    assertTrue(row[8] < row.last() - 0.06f, "Short transition at $context")
+                    for ((a, b) in row.zipWithNext()) {
+                        assertTrue(b - a in -0.01f..0.06f, "Uneven transition at $context")
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun horizontalCapsulesHaveNoPointAtEitherEnd() {
+        for (dark in listOf(false, true)) {
+            val pixels = renderRoundGlassAt3x(
+                isDarkTheme = dark,
+                surfaceSize = DpSize(164.dp, 52.dp),
+                backdrop = Color(0xFF84A8E3)
+            )
+
+            val center = pixels.height / 2
+            val left = ROUND_GLASS_PADDING_PX - 1
+            val right = pixels.width - ROUND_GLASS_PADDING_PX
+            for (x in listOf(left, right)) {
+                // The outer column should stay dark across the tip, then fade along the arc.
+                val tip = pixels[x, center].green
+                for (y in center - 9..center + 8) {
+                    val context = "Pointed end at ($x, $y), dark=$dark"
+                    val actual = pixels[x, y].green
+                    assertEquals(tip, actual, absoluteTolerance = 0.04f, message = context)
+                }
+                for (y in listOf(center - 17, center + 16)) {
+                    assertTrue(pixels[x, y].green > tip + 0.12f, "Flat end at ($x, $y)")
                 }
             }
         }
@@ -917,6 +1002,32 @@ class GlassRenderingTest {
         }
     }
 
+    private fun renderRoundGlassAt3x(
+        isDarkTheme: Boolean,
+        surfaceSize: DpSize,
+        backdrop: Color
+    ): PixelMap {
+        val density = Density(3f)
+        val sceneSize = with(density) {
+            IntSize(
+                width = surfaceSize.width.roundToPx() + 2 * ROUND_GLASS_PADDING_PX,
+                height = surfaceSize.height.roundToPx() + 2 * ROUND_GLASS_PADDING_PX
+            )
+        }
+        return renderGlass(
+            isDarkTheme = isDarkTheme,
+            surfaceSize = surfaceSize,
+            sceneSize = sceneSize,
+            density = density
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(backdrop)
+            )
+        }
+    }
+
     private fun renderGlass(
         isDarkTheme: Boolean,
         surfaceSize: DpSize = DpSize(240.dp, 100.dp),
@@ -1046,5 +1157,6 @@ class GlassRenderingTest {
     private companion object {
         const val SCENE_WIDTH = 300
         const val SCENE_HEIGHT = 180
+        const val ROUND_GLASS_PADDING_PX = 24
     }
 }
