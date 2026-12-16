@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.window.FrameWindowScope
 import androidx.compose.ui.window.WindowDecoration
+import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.rememberWindowState
 import com.moriafly.salt.core.os.OS
@@ -248,9 +249,18 @@ fun SaltWindow(
                     }
                 }
 
+                // AWT requires an opaque peer during exclusive fullscreen on Linux.
+                val frameProperties = if (OS.isLinux() &&
+                    properties.backgroundType == SaltWindowBackgroundType.BackdropBlur &&
+                    state.placement == WindowPlacement.Fullscreen
+                ) {
+                    properties.copy(backgroundType = SaltWindowBackgroundType.None)
+                } else {
+                    properties
+                }
                 WindowBackgroundBox(
                     transparent = resolvedTransparent,
-                    backgroundType = properties.backgroundType
+                    backgroundType = frameProperties.backgroundType
                 ) {
                     when (OS.current) {
                         is OS.Windows ->
@@ -271,7 +281,7 @@ fun SaltWindow(
                             LinuxSaltWindowFrame(
                                 resizable = resizable,
                                 decoration = decoration,
-                                properties = properties,
+                                properties = frameProperties,
                                 onResizeEdgeChange = onResizeEdgeChange,
                                 content = content
                             )
@@ -304,22 +314,16 @@ internal fun WindowBackgroundBox(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val useSolidBackground = when (backgroundType) {
+        SaltWindowBackgroundType.None -> true
+        SaltWindowBackgroundType.Vibrancy -> !OS.isMacOS()
+        SaltWindowBackgroundType.BackdropBlur -> !backgroundType.isSupported()
+        else -> !OS.isWindows()
+    }
+
     Box(
         modifier = modifier
-            .thenIf(
-                when (OS.current) {
-                    is OS.Windows ->
-                        !transparent && (
-                            backgroundType == SaltWindowBackgroundType.None ||
-                                backgroundType == SaltWindowBackgroundType.Vibrancy
-                        )
-
-                    is OS.MacOS ->
-                        !transparent && backgroundType != SaltWindowBackgroundType.Vibrancy
-
-                    else -> !transparent
-                }
-            ) {
+            .thenIf(!transparent && useSolidBackground) {
                 background(SaltTheme.colors.background)
             },
         content = content
