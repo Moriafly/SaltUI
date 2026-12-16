@@ -35,6 +35,8 @@ import dev.chrisbanes.haze.glass.GlassDefaults
 import dev.chrisbanes.haze.glass.GlassStyle
 import dev.chrisbanes.haze.glass.OpticalSizeValue
 
+private const val LIGHT_RIM_INTENSITY = 0.7f
+
 internal object GlassStyles {
     const val DARK_CONTRAST = 0.08f
 
@@ -52,10 +54,8 @@ internal object GlassStyles {
     val SolidDarkColor = RegularDarkBackdrop.compositeOver(SaltColors.DarkBackground)
 
     fun regular(isDarkTheme: Boolean): GlassStyle = base(isDarkTheme).then {
-        // A directional rim keeps dark straight edges even and softens around corners.
-        specularIntensity(if (isDarkTheme) 0f else GlassDefaults.specularIntensity)
         rimHighlight(
-            intensity = if (isDarkTheme) 0.38f else 0.7f,
+            intensity = if (isDarkTheme) 0.38f else LIGHT_RIM_INTENSITY,
             width = 1.dp,
             sides = if (isDarkTheme) 0.22f else 0f
         )
@@ -70,9 +70,8 @@ internal object GlassStyles {
         tint(Color.Transparent)
         contrast(0f)
         whitePoint(0f)
-        specularIntensity(0f)
         rimHighlight(
-            intensity = if (isDarkTheme) 0.25f else 0.7f,
+            intensity = if (isDarkTheme) 0.25f else LIGHT_RIM_INTENSITY,
             width = 1.dp,
             sides = 0f
         )
@@ -94,6 +93,8 @@ internal object GlassStyles {
                 blurRadius = OpticalSizeValue.Fixed(2.5.dp)
             )
         }
+        // A centered specular highlight would thicken the directional rim on dark backgrounds.
+        specularIntensity(0f)
         fallbackColor(Color.Transparent)
         // Use SaltTheme for SaltUI's lighting and tone adjustments.
         if (isDarkTheme) {
@@ -144,12 +145,50 @@ internal fun glassRimBrush(isDarkTheme: Boolean): Brush {
     )
 }
 
-internal fun CacheDrawScope.drawCircularRim(): DrawResult {
+internal fun CacheDrawScope.drawCircularRim(isDarkTheme: Boolean): DrawResult {
     val outerRadius = size.width / 2f
-    val width = 2.295.dp.toPx().coerceAtMost(outerRadius)
-    val radius = outerRadius - width / 2f
-    val stroke = Stroke(width)
+    val width = if (isDarkTheme) 2.295.dp else 1.dp
+    val stroke = Stroke(width.toPx().coerceAtMost(outerRadius))
+    val radius = outerRadius - stroke.width / 2f
+    val radialSpan = stroke.width / outerRadius
+    val brush = if (isDarkTheme) {
+        darkCircularRimBrush(outerRadius = outerRadius, radialSpan = radialSpan)
+    } else {
+        lightCircularRimBrush(outerRadius = outerRadius, radialSpan = radialSpan)
+    }
+    return onDrawWithContent {
+        drawContent()
+        drawCircle(brush = brush, radius = radius, style = stroke)
+    }
+}
 
+private fun lightCircularRimBrush(
+    outerRadius: Float,
+    radialSpan: Float
+): Brush {
+    // Fade across the stroke, keeping its width constant as the edge curves away from each pole.
+    val light = Brush.verticalGradient(
+        0f to Color.White.copy(alpha = LIGHT_RIM_INTENSITY),
+        1f to Color.White.copy(alpha = 0f),
+        endY = outerRadius,
+        tileMode = TileMode.Mirror
+    )
+    val falloff = Brush.radialGradient(
+        (1f - radialSpan) to Color.White.copy(alpha = 0.4f),
+        1f to Color.White,
+        radius = outerRadius
+    )
+    return Brush.composite(
+        dstBrush = light,
+        srcBrush = falloff,
+        blendMode = BlendMode.DstIn
+    )
+}
+
+private fun darkCircularRimBrush(
+    outerRadius: Float,
+    radialSpan: Float
+): Brush {
     // Mirror the top half so both poles have the same light and the sides stay quiet.
     val light = Brush.verticalGradient(
         0f to Color.White.copy(alpha = 0.405f),
@@ -163,7 +202,6 @@ internal fun CacheDrawScope.drawCircularRim(): DrawResult {
         tileMode = TileMode.Mirror
     )
     // Scale the bright edge and its faint tail together, including on very small circles.
-    val radialSpan = width / outerRadius
     val falloff = Brush.radialGradient(
         0f to Color.Transparent,
         (1f - radialSpan) to Color.Transparent,
@@ -172,13 +210,9 @@ internal fun CacheDrawScope.drawCircularRim(): DrawResult {
         1f to Color.White,
         radius = outerRadius
     )
-    val brush = Brush.composite(
+    return Brush.composite(
         dstBrush = light,
         srcBrush = falloff,
         blendMode = BlendMode.DstIn
     )
-    return onDrawWithContent {
-        drawContent()
-        drawCircle(brush = brush, radius = radius, style = stroke)
-    }
 }

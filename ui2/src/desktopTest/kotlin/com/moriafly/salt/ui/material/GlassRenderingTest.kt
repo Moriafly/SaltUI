@@ -252,46 +252,66 @@ class GlassRenderingTest {
     }
 
     @Test
-    fun darkCircularRimHasNoThickSpotAtEitherPole() {
+    fun circularRimHasNoThickSpotAtEitherPole() {
+        for (dark in listOf(false, true)) {
+            for (shape in listOf(CircleShape, RoundedCornerShape(22.dp))) {
+                checkCircularRim(isDarkTheme = dark, shape = shape)
+            }
+        }
+    }
+
+    private fun checkCircularRim(
+        isDarkTheme: Boolean,
+        shape: RoundedCornerShape
+    ) {
         val pixels = renderGlass(
-            isDarkTheme = true,
+            isDarkTheme = isDarkTheme,
             surfaceSize = DpSize(44.dp, 44.dp),
-            density = Density(3f)
+            density = Density(3f),
+            shape = shape
         ) {
             Box(Modifier.fillMaxSize().background(Color.Black))
         }
         val body = pixels[150, 90].compositeOver(Color.Black).red
         // Integrate across the whole stroke so pixel alignment cannot hide a thicker band.
         for ((edge, direction) in listOf(24 to 1, 155 to -1)) {
-            fun rimLight(columns: IntRange): Float = columns.map { x ->
-                (0..8).sumOf { depth ->
-                    val color = pixels[x, edge + direction * depth].compositeOver(Color.Black)
-                    (color.red - body).coerceAtLeast(0f).toDouble()
+            fun rimLight(columns: IntRange): Float = columns
+                .map { x ->
+                    (0..8).sumOf { depth ->
+                        val color = pixels[x, edge + direction * depth].compositeOver(Color.Black)
+                        (color.red - body).coerceAtLeast(0f).toDouble()
+                    }
                 }
-            }.average().toFloat()
+                .average()
+                .toFloat()
 
+            val context = "y=$edge, dark=$isDarkTheme, shape=$shape"
             val pole = rimLight(145..154)
+            assertTrue(pole < 0.6f, "Excessive circular highlight at $context: $pole")
             for (shoulder in listOf(rimLight(133..138), rimLight(161..166))) {
-                assertTrue(shoulder > 0.15f, "Missing circular highlight at y=$edge")
-                assertEquals(shoulder, pole, absoluteTolerance = shoulder * 0.15f)
+                assertTrue(shoulder > 0.15f, "Missing circular highlight at $context")
+                assertEquals(
+                    expected = shoulder,
+                    actual = pole,
+                    absoluteTolerance = shoulder * 0.15f,
+                    message = context
+                )
             }
         }
     }
 
     @Test
-    fun resizingGlassRestoresTheRimOfEachShape() {
+    fun glassRimTracksResizingAndThemeChangesAtFixedBounds() {
         val circle = DpSize(44.dp, 44.dp)
         val pill = DpSize(88.dp, 44.dp)
         val surface = mutableStateOf(circle)
+        val dark = mutableStateOf(false)
         val density = Density(3f)
         val backdrop: @Composable () -> Unit = {
             Box(Modifier.fillMaxSize().background(Color.Black))
         }
-        val references = listOf(circle, pill).associateWith { size ->
-            renderGlass(true, surfaceSize = size, density = density, backdrop = backdrop)
-        }
         glassScene(
-            isDarkTheme = true,
+            isDarkTheme = { dark.value },
             sceneSize = IntSize(SCENE_WIDTH, SCENE_HEIGHT),
             density = density,
             effect = GlassEffect.Regular(),
@@ -299,17 +319,43 @@ class GlassRenderingTest {
             backdrop = backdrop
         ).use { scene ->
             var time = 0L
-            for (size in listOf(circle, pill, circle)) {
+            val references = mutableMapOf<Pair<DpSize, Boolean>, PixelMap>()
+
+            fun checkRim(
+                size: DpSize,
+                isDarkTheme: Boolean
+            ) {
                 surface.value = size
+                dark.value = isDarkTheme
                 repeat(3) {
                     scene.render(time).close()
                     time += 16_666_667L
                 }
                 val pixels = scene.pixelsAt(time)
-                val expected = references.getValue(size)
-                for (x in 130..169) {
-                    for (y in 23..32) assertEquals(expected[x, y], pixels[x, y])
+                val expected = references.getOrPut(size to isDarkTheme) {
+                    renderGlass(
+                        isDarkTheme = isDarkTheme,
+                        surfaceSize = size,
+                        density = density,
+                        backdrop = backdrop
+                    )
                 }
+                val context = "size=$size, dark=$isDarkTheme"
+                for (x in 130..169) {
+                    for (y in 23..32) {
+                        assertEquals(expected[x, y], pixels[x, y], context)
+                        val bottom = pixels.height - 1 - y
+                        assertEquals(expected[x, bottom], pixels[x, bottom], context)
+                    }
+                }
+            }
+
+            for (initialDark in listOf(false, true)) {
+                checkRim(size = circle, isDarkTheme = initialDark)
+                checkRim(size = pill, isDarkTheme = initialDark)
+                checkRim(size = pill, isDarkTheme = !initialDark)
+                checkRim(size = circle, isDarkTheme = !initialDark)
+                checkRim(size = circle, isDarkTheme = initialDark)
             }
         }
     }
@@ -369,7 +415,7 @@ class GlassRenderingTest {
         }
         assertTrue(references.getValue(22f)[150, 27] != references.getValue(8f)[150, 27])
         glassScene(
-            isDarkTheme = true,
+            isDarkTheme = { true },
             sceneSize = IntSize(SCENE_WIDTH, SCENE_HEIGHT),
             density = density,
             effect = GlassEffect.Regular(),
@@ -464,7 +510,7 @@ class GlassRenderingTest {
         val surface = mutableStateOf(DpSize(208.dp, 56.dp))
         lateinit var interaction: GlassInteractionState
         glassScene(
-            isDarkTheme = true,
+            isDarkTheme = { true },
             sceneSize = IntSize(SCENE_WIDTH, SCENE_HEIGHT),
             density = Density(1f),
             effect = GlassEffect.Regular(),
@@ -509,19 +555,43 @@ class GlassRenderingTest {
     }
 
     @Test
-    fun lightGlassCapsuleKeepsItsCenteredHighlights() {
-        val pixels = renderGlass(isDarkTheme = false, surfaceSize = DpSize(192.dp, 52.dp)) {
-            Box(Modifier.fillMaxSize().background(Color(0xFF1C212D)))
-        }
+    fun lightGlassCapsuleKeepsBothStraightEdgesEvenOnADarkBackdrop() {
+        val backdrop = Color(0xFF1C212D)
+        for (scale in listOf(1, 3)) {
+            val pixels = renderGlass(
+                isDarkTheme = false,
+                surfaceSize = DpSize(192.dp, 52.dp),
+                sceneSize = IntSize(SCENE_WIDTH * scale, SCENE_HEIGHT * scale),
+                density = Density(scale.toFloat())
+            ) {
+                Box(Modifier.fillMaxSize().background(backdrop))
+            }
 
-        val side = maxOf(pixels[54, 90].red, pixels[245, 90].red)
-        for ((edgeY, insideY) in listOf(64 to 67, 115 to 112)) {
-            val midpoint = pixels[150, edgeY].red
-            assertTrue(midpoint > pixels[150, insideY].red + 0.025f && midpoint > side + 0.025f)
-            val left = pixels[95, edgeY].red
-            val right = pixels[204, edgeY].red
-            assertEquals(left, right, absoluteTolerance = 0.02f)
-            assertTrue(midpoint > left + 0.025f)
+            val centerX = pixels.width / 2
+            val centerY = pixels.height / 2
+            val body = pixels[centerX, centerY].red
+            val left = 54 * scale
+            val right = pixels.width - left - 1
+            val side = maxOf(pixels[left, centerY].red, pixels[right, centerY].red)
+            val top = 64 * scale
+            val bottom = pixels.height - top - 1
+            for ((edge, inward) in listOf(top to 1, bottom to -1)) {
+                val highlight = pixels[centerX, edge].red
+                assertTrue(highlight > maxOf(body, side) + 0.025f, "Missing rim at y=$edge")
+                // Check the whole band so a wider center can't hide behind an even peak.
+                for (depth in 0..3 * scale) {
+                    val y = edge + depth * inward
+                    val row = (95 * scale until 205 * scale).map { x -> pixels[x, y].red }
+                    val min = row.min()
+                    val max = row.max()
+                    assertTrue(
+                        max - min <= 4f / 255f,
+                        "Uneven rim at y=$y, density=$scale: $min..$max"
+                    )
+                }
+                val inside = pixels[centerX, edge + 3 * scale * inward].red
+                assertEquals(body, inside, absoluteTolerance = 0.02f)
+            }
         }
     }
 
@@ -856,7 +926,7 @@ class GlassRenderingTest {
         shape: RoundedCornerShape = CircleShape,
         backdrop: @Composable () -> Unit
     ): PixelMap = glassScene(
-        isDarkTheme = isDarkTheme,
+        isDarkTheme = { isDarkTheme },
         sceneSize = sceneSize,
         density = density,
         effect = effect,
@@ -866,7 +936,7 @@ class GlassRenderingTest {
     ).renderPixels()
 
     private fun glassScene(
-        isDarkTheme: Boolean,
+        isDarkTheme: () -> Boolean,
         sceneSize: IntSize,
         density: Density,
         effect: GlassEffect,
@@ -882,7 +952,7 @@ class GlassRenderingTest {
             coroutineContext = Dispatchers.Unconfined
         ) {
             SaltTheme(
-                configs = SaltConfigs.default(isDarkTheme = isDarkTheme),
+                configs = SaltConfigs.default(isDarkTheme = isDarkTheme()),
                 glassEffect = effect
             ) {
                 val source = rememberGlassSource()

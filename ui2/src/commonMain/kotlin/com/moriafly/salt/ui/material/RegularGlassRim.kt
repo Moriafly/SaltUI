@@ -35,52 +35,70 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.toSize
 
-internal class DarkGlassRim(
-    private val shape: RoundedCornerShape,
+internal class RegularGlassRim(
+    shape: RoundedCornerShape,
     density: Density,
-    layoutDirection: LayoutDirection
+    layoutDirection: LayoutDirection,
+    isDarkTheme: Boolean
 ) {
-    var size by mutableStateOf(IntSize.Zero)
+    private var size by mutableStateOf(IntSize.Zero)
 
-    val isCircle: Boolean
-        get() = shape == CircleShape && size.width == size.height && size.width > 0
+    private val capsuleRim by lazy { createCapsuleRim(density.density) }
 
-    private val isCapsule by derivedStateOf(structuralEqualityPolicy()) {
+    // Haze observes the rim choice, so a width change alone need not invalidate its style.
+    private val kind by derivedStateOf(structuralEqualityPolicy()) {
+        val measured = size
+        val square = measured.width == measured.height
+        val needsCapsuleRim = isDarkTheme && measured.width > measured.height
         when {
-            size.width <= size.height || size.height <= 0 -> false
-            shape == CircleShape -> true
-            else -> {
-                val outline = shape.createOutline(size.toSize(), layoutDirection, density)
-                val bounds = (outline as? Outline.Rounded)?.roundRect
-                // Measurement may round a fractional height up to the next pixel.
-                val minRadius = (size.height - 1) * 0.5f
-                bounds != null && bounds.isSimple && bounds.topLeftCornerRadius.x >= minRadius
-            }
+            measured.height <= 0 || (!square && !needsCapsuleRim) -> Kind.Material
+            !shape.hasRoundEnds(measured, layoutDirection, density) -> Kind.Material
+            square -> Kind.Circle
+            capsuleRim != null -> Kind.Capsule
+            else -> Kind.Material
         }
     }
-
-    private val drawRim by lazy { createCapsuleRim(density.density) }
-
-    val drawCapsule: (DrawScope.() -> Unit)?
-        get() = if (isCapsule) drawRim else null
 
     val replacesHighlight: Boolean
-        get() = isCircle || drawCapsule != null
-}
+        get() = kind != Kind.Material
 
-internal fun Modifier.darkGlassRim(rim: DarkGlassRim): Modifier = this
-    .onSizeChanged { rim.size = it }
-    .drawWithCache {
-        if (rim.isCircle) {
-            drawCircularRim()
-        } else {
-            val capsule = rim.drawCapsule
-            onDrawWithContent {
-                drawContent()
-                capsule?.invoke(this)
+    val modifier: Modifier = Modifier
+        .onSizeChanged { size = it }
+        .drawWithCache {
+            when (kind) {
+                Kind.Material -> onDrawWithContent { drawContent() }
+                Kind.Circle -> drawCircularRim(isDarkTheme)
+                Kind.Capsule -> {
+                    val drawCapsule = checkNotNull(capsuleRim)
+                    onDrawWithContent {
+                        drawContent()
+                        drawCapsule()
+                    }
+                }
             }
         }
+
+    private fun RoundedCornerShape.hasRoundEnds(
+        size: IntSize,
+        layoutDirection: LayoutDirection,
+        density: Density
+    ): Boolean {
+        if (this == CircleShape) {
+            return true
+        }
+        val outline = createOutline(size.toSize(), layoutDirection, density)
+        val bounds = (outline as? Outline.Rounded)?.roundRect ?: return false
+        // Measurement may round a fractional height up to the next pixel.
+        val minRadius = (size.height - 1) * 0.5f
+        return bounds.isSimple && bounds.topLeftCornerRadius.x >= minRadius
     }
+
+    private enum class Kind {
+        Material,
+        Circle,
+        Capsule
+    }
+}
 
 internal expect fun createCapsuleRim(density: Float): (DrawScope.() -> Unit)?
 

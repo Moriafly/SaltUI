@@ -127,17 +127,29 @@ class PopupMenuBackdropRenderingTest {
     }
 
     @Test
-    fun darkRegularMenuKeepsItsStraightRimVisibleAndEven() {
+    fun regularMenuKeepsItsStraightRimVisibleAndEvenInBothThemes() {
         val backdrop = Color(0xFF202020)
-        val pixels = renderMenu(dark = true, backgroundColor = backdrop) {
-            Box(Modifier.fillMaxSize().background(backdrop))
-        }
+        for (dark in listOf(false, true)) {
+            val pixels = renderMenu(dark = dark, backgroundColor = backdrop) {
+                Box(Modifier.fillMaxSize().background(backdrop))
+            }
 
-        val body = pixels[184, 136].red
-        for (y in listOf(100, 171)) {
-            val edge = (136..232).map { x -> pixels[x, y].red }
-            assertTrue(edge.max() - edge.min() <= 4f / 255f, "Uneven menu rim at y=$y")
-            assertTrue(edge.min() > body + 0.05f)
+            val body = pixels[184, 136].red
+            for (y in listOf(100, 171)) {
+                val edge = (136..232).map { x -> pixels[x, y].red }
+                assertTrue(
+                    edge.max() - edge.min() <= 4f / 255f,
+                    "Uneven menu rim at y=$y, dark=$dark"
+                )
+                // Only dark menus have a white border. Light rims can be darker than the fill.
+                val contrast = edge.min() - body
+                if (dark) {
+                    assertTrue(contrast > 0.05f, "Missing light border at y=$y")
+                } else {
+                    assertTrue(abs(contrast) > 0.025f, "Missing rim at y=$y")
+                    assertTrue(edge.min() > backdrop.red + 0.05f)
+                }
+            }
         }
     }
 

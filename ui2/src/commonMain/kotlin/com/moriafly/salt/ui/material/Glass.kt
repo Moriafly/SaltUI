@@ -912,32 +912,36 @@ private fun Modifier.glassMaterial(
             is GlassEffect.Regular -> {
                 val backgroundColor = if (isDarkTheme) effect.darkColor else effect.lightColor
                 val tintColor = if (isDarkTheme) effect.darkTint else effect.lightTint
-                val rim = if (isDarkTheme) {
-                    val density = LocalDensity.current
-                    val direction = LocalLayoutDirection.current
-                    remember(shape, density, direction) { DarkGlassRim(shape, density, direction) }
-                } else {
-                    null
+                val density = LocalDensity.current
+                val direction = LocalLayoutDirection.current
+                val rim = remember(shape, density, direction, isDarkTheme) {
+                    RegularGlassRim(
+                        shape = shape,
+                        density = density,
+                        layoutDirection = direction,
+                        isDarkTheme = isDarkTheme
+                    )
                 }
                 val glassStyle = remember(shape, effect, isDarkTheme, rim) {
                     GlassStyles.regularSurface(isDarkTheme).then {
                         shape(shape)
                         backgroundColor(backgroundColor)
                         tint(tintColor)
-                        if (rim?.replacesHighlight == true) {
+                        if (rim.replacesHighlight) {
                             rimHighlight(intensity = 0f, width = 0.dp, sides = 0f)
                         }
                     }
                 }
-                val surface = if (rim == null) this else darkGlassRim(rim)
-                surface.refractiveGlass(
-                    selection = selection,
-                    shape = shape,
-                    glassStyle = glassStyle,
-                    isBackgroundFullyTransparent = backgroundColor.alpha == 0f,
-                    interactionState = interactionState,
-                    isDarkTheme = isDarkTheme
-                )
+                this
+                    .then(rim.modifier)
+                    .refractiveGlass(
+                        selection = selection,
+                        shape = shape,
+                        glassStyle = glassStyle,
+                        isBackgroundFullyTransparent = backgroundColor.alpha == 0f,
+                        interactionState = interactionState,
+                        isDarkTheme = isDarkTheme
+                    )
             }
             GlassEffect.Transparent -> {
                 val glassStyle = remember(shape, isDarkTheme) {
