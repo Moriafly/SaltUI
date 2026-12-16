@@ -914,12 +914,25 @@ private fun Modifier.glassMaterial(
                 val tintColor = if (isDarkTheme) effect.darkTint else effect.lightTint
                 val density = LocalDensity.current
                 val direction = LocalLayoutDirection.current
-                val regularGlassRim = remember(shape, density, direction, isDarkTheme) {
+                // Restore the default tint where Haze fades it without whitening custom tints.
+                val lightTipAlpha = if (!isDarkTheme && tintColor == GlassStyles.RegularLightTint) {
+                    GlassStyles.RegularLightBackdrop.alpha
+                } else {
+                    0f
+                }
+                val regularGlassRim = remember(
+                    shape,
+                    density,
+                    direction,
+                    isDarkTheme,
+                    lightTipAlpha
+                ) {
                     RegularGlassRim(
                         shape = shape,
                         density = density,
                         layoutDirection = direction,
-                        isDarkTheme = isDarkTheme
+                        isDarkTheme = isDarkTheme,
+                        lightTipAlpha = lightTipAlpha
                     )
                 }
                 val glassStyle = remember(shape, effect, isDarkTheme, regularGlassRim) {

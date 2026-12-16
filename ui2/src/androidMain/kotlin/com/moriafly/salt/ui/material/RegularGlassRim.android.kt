@@ -33,7 +33,8 @@ import androidx.compose.ui.graphics.nativePaint
 
 internal actual fun createCapsuleRim(
     density: Float,
-    isDarkTheme: Boolean
+    isDarkTheme: Boolean,
+    lightTipAlpha: Float
 ): (CacheDrawScope.() -> DrawResult)? {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
         return null
@@ -49,6 +50,7 @@ internal actual fun createCapsuleRim(
         RuntimeShader(source).apply {
             setFloatUniform("density", density)
             setFloatUniform("dark", if (isDarkTheme) 1f else 0f)
+            setFloatUniform("lightTipAlpha", lightTipAlpha)
         }
     }
     val highlightBrush by lazy { glassRimBrush(isDarkTheme) }

@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -395,20 +396,10 @@ class GlassRenderingTest {
     @Test
     fun capsuleHighlightsFollowTheLocalBackdropOnBothEdges() {
         for (dark in listOf(false, true)) {
-            val pixels = renderGlass(
+            val pixels = renderTwoToneGlass(
                 isDarkTheme = dark,
-                surfaceSize = DpSize(164.dp, 52.dp),
-                sceneSize = IntSize(540, 204),
-                density = Density(3f)
-            ) {
-                Canvas(Modifier.fillMaxSize()) {
-                    drawRect(Color(0xFFE3A884))
-                    drawRect(
-                        color = Color(0xFF84A8E3),
-                        size = Size(size.width / 2f, size.height)
-                    )
-                }
-            }
+                width = 164.dp
+            )
 
             for (y in listOf(24, 179)) {
                 val blue = pixels[192, y]
@@ -510,28 +501,155 @@ class GlassRenderingTest {
     }
 
     @Test
-    fun horizontalCapsulesHaveNoPointAtEitherEnd() {
+    fun roundEndsStaySmoothFromACircleToAWideCapsule() {
         for (dark in listOf(false, true)) {
+            // At 3x the second sample is one physical pixel wider than the circle.
+            for (width in listOf(52.dp, (157f / 3f).dp, 76.dp, 164.dp)) {
+                val pixels = renderRoundGlassAt3x(
+                    isDarkTheme = dark,
+                    surfaceSize = DpSize(width, 52.dp),
+                    backdrop = Color(0xFF84A8E3)
+                )
+                val center = pixels.height / 2
+                val left = ROUND_GLASS_PADDING_PX - 1
+                val right = pixels.width - ROUND_GLASS_PADDING_PX
+                for ((x, inward) in listOf(left to 1, right to -1)) {
+                    val context = "width=$width, dark=$dark, x=$x"
+                    val tip = pixels[x, center].green
+                    for (y in center - 9..center + 8) {
+                        assertEquals(
+                            expected = tip,
+                            actual = pixels[x, y].green,
+                            absoluteTolerance = 0.04f,
+                            message = "Pointed end at y=$y, $context"
+                        )
+                    }
+                    for (y in listOf(center - 17, center + 16)) {
+                        assertTrue(pixels[x, y].green > tip + 0.12f, "Flat end at $context")
+                    }
+                    // The inner shadow must not read as a second dark stroke beside the outline.
+                    val inside = pixels[x + inward, center].green
+                    val body = pixels[x + 8 * inward, center].green
+                    assertEquals(body, inside, absoluteTolerance = 0.06f, message = context)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun lightGlassKeepsTheOutlineVisibleAcrossTheDiagonalArcs() {
+        for (width in listOf(52.dp, 76.dp, 164.dp)) {
             val pixels = renderRoundGlassAt3x(
-                isDarkTheme = dark,
-                surfaceSize = DpSize(164.dp, 52.dp),
+                isDarkTheme = false,
+                surfaceSize = DpSize(width, 52.dp),
                 backdrop = Color(0xFF84A8E3)
             )
-
             val center = pixels.height / 2
-            val left = ROUND_GLASS_PADDING_PX - 1
-            val right = pixels.width - ROUND_GLASS_PADDING_PX
-            for (x in listOf(left, right)) {
-                // The outer column should stay dark across the tip, then fade along the arc.
-                val tip = pixels[x, center].green
-                for (y in center - 9..center + 8) {
-                    val context = "Pointed end at ($x, $y), dark=$dark"
-                    val actual = pixels[x, y].green
-                    assertEquals(tip, actual, absoluteTolerance = 0.04f, message = context)
+            val left = ROUND_GLASS_PADDING_PX
+            val right = pixels.width - left - 1
+            for ((x, inward) in listOf(left to 1, right to -1)) {
+                // Average adjacent scanlines so pixel alignment cannot hide a faded outline.
+                fun contrast(
+                    dx: Int,
+                    dy: Int
+                ): Double = (-3..3)
+                    .map { row ->
+                        val y = center + dy + row
+                        val samples = (dx - 4..dx + 4)
+                            .map { column -> pixels[x + column * inward, y].green }
+                        samples.max() - samples.min()
+                    }
+                    .average()
+
+                val side = contrast(dx = 0, dy = 0)
+                for (direction in listOf(-1, 1)) {
+                    // At 3x these windows cross the arc at 30 and 45 degrees from horizontal.
+                    val at30Degrees = contrast(dx = 10, dy = 39 * direction)
+                    val at45Degrees = contrast(dx = 23, dy = 55 * direction)
+                    val context = "width=$width, x=$x, direction=$direction"
+                    assertTrue(
+                        minOf(at30Degrees, at45Degrees) > side * 0.75,
+                        "Faded arc at $context, contrast=$side, $at30Degrees, $at45Degrees"
+                    )
                 }
-                for (y in listOf(center - 17, center + 16)) {
-                    assertTrue(pixels[x, y].green > tip + 0.12f, "Flat end at ($x, $y)")
+            }
+        }
+    }
+
+    @Test
+    fun darkGlassHighlightsMeetTheBackdropWithoutAnExtraDarkLine() {
+        for (width in listOf(52.dp, 76.dp, 164.dp)) {
+            val pixels = renderRoundGlassAt3x(
+                isDarkTheme = true,
+                surfaceSize = DpSize(width, 52.dp),
+                backdrop = Color(0xFF84A8E3)
+            )
+            val top = ROUND_GLASS_PADDING_PX
+            val bottom = pixels.height - top - 1
+            val join = pixels.height / 2
+            for (x in listOf(join, pixels.width - join - 1)) {
+                for ((y, inward) in listOf(top to 1, bottom to -1)) {
+                    val backdrop = pixels[x, y - 4 * inward].green
+                    val outline = pixels[x, y - inward].green
+                    val highlight = pixels[x, y + inward].green
+                    val context = "width=$width, x=$x, y=$y"
+                    assertTrue(highlight > backdrop + 0.06f, "Missing highlight at $context")
+                    assertTrue(outline > backdrop - 0.015f, "Dark lip at $context")
                 }
+            }
+        }
+    }
+
+    @Test
+    fun roundEndsKeepTheBackdropHueAcrossTheOutlineAndInnerEdge() {
+        for (dark in listOf(false, true)) {
+            for (width in listOf(52.dp, 164.dp)) {
+                val pixels = renderTwoToneGlass(
+                    isDarkTheme = dark,
+                    width = width
+                )
+                val center = pixels.height / 2
+                val left = ROUND_GLASS_PADDING_PX
+                val right = pixels.width - left - 1
+                for ((x, inward) in listOf(left to 1, right to -1)) {
+                    val context = "width=$width, dark=$dark, x=$x"
+                    val outline = pixels[x - inward, center]
+                    val body = pixels[x + 8 * inward, center]
+                    val contrast = if (x == left) {
+                        outline.blue - outline.red
+                    } else {
+                        outline.red - outline.blue
+                    }
+                    assertTrue(outline.green < body.green - 0.1f, "Missing outline at $context")
+                    assertTrue(contrast > 0.30f, "Gray outline at $context")
+                    for (depth in 0..2) {
+                        val edge = pixels[x + depth * inward, center]
+                        assertEquals(
+                            expected = body.blue - body.red,
+                            actual = edge.blue - edge.red,
+                            absoluteTolerance = 0.04f,
+                            message = "Discolored inner edge at depth=$depth, $context"
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun clearTintDoesNotLeaveWhitePatchesAtTheRoundEnds() {
+        for (width in listOf(52.dp, 76.dp)) {
+            val pixels = renderRoundGlassAt3x(
+                isDarkTheme = false,
+                surfaceSize = DpSize(width, 52.dp),
+                backdrop = Color.Black,
+                effect = GlassEffect.Regular(lightTint = Color.Transparent)
+            )
+            val center = pixels.height / 2
+            val left = ROUND_GLASS_PADDING_PX
+            val body = pixels[pixels.width / 2, center].red
+            for (edge in listOf(left, pixels.width - left - 1)) {
+                assertTrue(pixels[edge, center].red <= body + 0.02f, "White tip at $edge")
             }
         }
     }
@@ -1061,10 +1179,44 @@ class GlassRenderingTest {
         }
     }
 
+    private fun renderTwoToneGlass(
+        isDarkTheme: Boolean,
+        width: Dp
+    ): PixelMap = renderRoundGlassAt3x(
+        isDarkTheme = isDarkTheme,
+        surfaceSize = DpSize(width, 52.dp)
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            drawRect(Color(0xFFE3A884))
+            drawRect(
+                color = Color(0xFF84A8E3),
+                size = Size(size.width / 2f, size.height)
+            )
+        }
+    }
+
     private fun renderRoundGlassAt3x(
         isDarkTheme: Boolean,
         surfaceSize: DpSize,
-        backdrop: Color
+        backdrop: Color,
+        effect: GlassEffect = GlassEffect.Regular()
+    ): PixelMap = renderRoundGlassAt3x(
+        isDarkTheme = isDarkTheme,
+        surfaceSize = surfaceSize,
+        effect = effect
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(backdrop)
+        )
+    }
+
+    private fun renderRoundGlassAt3x(
+        isDarkTheme: Boolean,
+        surfaceSize: DpSize,
+        effect: GlassEffect = GlassEffect.Regular(),
+        backdrop: @Composable () -> Unit
     ): PixelMap {
         val density = Density(3f)
         val sceneSize = with(density) {
@@ -1077,14 +1229,10 @@ class GlassRenderingTest {
             isDarkTheme = isDarkTheme,
             surfaceSize = surfaceSize,
             sceneSize = sceneSize,
-            density = density
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(backdrop)
-            )
-        }
+            density = density,
+            effect = effect,
+            backdrop = backdrop
+        )
     }
 
     private fun renderGlass(

@@ -33,7 +33,8 @@ private val capsuleLightBlender by lazy {
 
 internal actual fun createCapsuleRim(
     density: Float,
-    isDarkTheme: Boolean
+    isDarkTheme: Boolean,
+    lightTipAlpha: Float
 ): (CacheDrawScope.() -> DrawResult)? {
     val paint = Paint().apply { skiaPaint.blender = capsuleLightBlender }
     return {
@@ -42,6 +43,7 @@ internal actual fun createCapsuleRim(
                 builder.uniform("halfSize", size.width / 2f, size.height / 2f)
                 builder.uniform("density", density)
                 builder.uniform("dark", if (isDarkTheme) 1f else 0f)
+                builder.uniform("lightTipAlpha", lightTipAlpha)
                 builder.makeShader().asComposeShader()
             }
         val stroke = capsuleStroke(

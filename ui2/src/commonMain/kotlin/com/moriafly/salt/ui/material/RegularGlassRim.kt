@@ -44,14 +44,16 @@ internal class RegularGlassRim(
     shape: RoundedCornerShape,
     density: Density,
     layoutDirection: LayoutDirection,
-    isDarkTheme: Boolean
+    isDarkTheme: Boolean,
+    lightTipAlpha: Float
 ) {
     private var size by mutableStateOf(IntSize.Zero)
 
     private val capsuleRim by lazy {
         createCapsuleRim(
             density = density.density,
-            isDarkTheme = isDarkTheme
+            isDarkTheme = isDarkTheme,
+            lightTipAlpha = lightTipAlpha
         )
     }
 
@@ -61,8 +63,8 @@ internal class RegularGlassRim(
         when {
             measured.width <= 0 || measured.height <= 0 -> Kind.Material
             !shape.hasRoundEnds(measured, layoutDirection, density) -> Kind.Material
-            measured.width == measured.height -> Kind.Circle
-            measured.width > measured.height && capsuleRim != null -> Kind.Capsule
+            measured.width >= measured.height && capsuleRim != null -> Kind.Capsule
+            measured.width == measured.height -> Kind.CircleFallback
             else -> Kind.RoundMaterial
         }
     }
@@ -74,12 +76,12 @@ internal class RegularGlassRim(
         get() = kind == Kind.Capsule
 
     val replacesHighlight: Boolean
-        get() = kind == Kind.Circle || kind == Kind.Capsule
+        get() = kind == Kind.CircleFallback || kind == Kind.Capsule
 
     val outerModifier: Modifier = Modifier
         .onSizeChanged { size = it }
         .drawWithCache {
-            if (kind == Kind.Circle) {
+            if (kind == Kind.CircleFallback) {
                 drawCircularRim(isDarkTheme)
             } else {
                 onDrawWithContent { drawContent() }
@@ -88,7 +90,7 @@ internal class RegularGlassRim(
 
     // Only blend with the glass. Text and icons are drawn afterwards.
     val capsuleModifier: Modifier = Modifier.drawWithCache {
-        if (drawsCapsuleRim && size.width > size.height && size.height > 0f) {
+        if (drawsCapsuleRim && size.width >= size.height && size.height > 0f) {
             checkNotNull(capsuleRim).invoke(this)
         } else {
             onDrawWithContent { drawContent() }
@@ -113,14 +115,15 @@ internal class RegularGlassRim(
     private enum class Kind {
         Material,
         RoundMaterial,
-        Circle,
+        CircleFallback,
         Capsule
     }
 }
 
 internal expect fun createCapsuleRim(
     density: Float,
-    isDarkTheme: Boolean
+    isDarkTheme: Boolean,
+    lightTipAlpha: Float
 ): (CacheDrawScope.() -> DrawResult)?
 
 private const val CAPSULE_HIGHLIGHT_REACH_DP = 3f
@@ -164,97 +167,131 @@ private const val CAPSULE_RIM_BASE = """
     uniform float2 halfSize;
     uniform float density;
     uniform float dark;
+    uniform float lightTipAlpha;
 
     half4 main(float2 xy) {
         float2 p = xy - halfSize;
         float radius = halfSize.y;
         float x = abs(p.x) - (halfSize.x - radius);
 
-        // The integral of smoothstep matches the first two derivatives at both joins.
+        // A circle has no join. Only the shoulders need the integral of smoothstep.
         float span = min(0.9 * radius, halfSize.x - radius);
-        float t = clamp((x + span) / (2.0 * span), 0.0, 1.0);
-        float arcX = x >= span ? x : span * t * t * t * (2.0 - t);
+        float arcX = x;
+        float slope = 1.0;
+        if (x < span) {
+            float t = max((x + span) / (2.0 * span), 0.0);
+            arcX = span * t * t * t * (2.0 - t);
+            slope = t * t * (3.0 - 2.0 * t);
+        }
         float arcLength = max(length(float2(arcX, p.y)), 0.001);
-        float width = mix($LIGHT_ROUND_OUTLINE_DP, $DARK_ROUND_OUTLINE_DP, dark) * density;
+
         float reach = dark < 0.5
             ? max(density * $CAPSULE_HIGHLIGHT_REACH_DP, 2.0)
             : density * $DARK_RIM_REACH_DP;
-        if (arcLength >= radius + width + 0.5 || arcLength < radius - reach) return half4(0.0);
+        float outerLimit = radius + $DARK_ROUND_OUTLINE_DP * density + 0.5;
+        if (arcLength >= outerLimit || arcLength < radius - reach) return half4(0.0);
 
-        float slope = t * t * (3.0 - 2.0 * t);
-        float2 normal = float2(arcX * slope, p.y) / arcLength;
-        float normalLength = max(length(normal), 0.001);
-        float distance = (radius - arcLength) / normalLength;
-        float vertical = abs(normal.y) / normalLength;
+        float normalLength = x >= span ? arcLength : max(length(float2(arcX * slope, p.y)), 0.001);
+        float distance = (radius - arcLength) * (arcLength / normalLength);
+        float vertical = abs(p.y) / normalLength;
+        // Complementary weights keep the rim visible between the sides and poles.
+        float pole = vertical * vertical;
+        float side = 1.0 - pole;
+        // Ease the cap lighting into the original straight rim at the shoulder.
+        float u = x / radius;
+        float turn = smoothstep(-0.35, 0.0, u);
+        float width = mix($LIGHT_ROUND_OUTLINE_DP, $DARK_ROUND_OUTLINE_DP, max(dark, side)) * density;
         float inside = clamp(distance + 0.5, 0.0, 1.0);
         float outside = clamp(distance + width + 0.5, 0.0, 1.0) - inside;
-        float alpha = mix($LIGHT_OUTLINE_ALPHA, $DARK_OUTLINE_ALPHA, dark);
-        float pole = mix($LIGHT_POLE_STRENGTH, $DARK_POLE_STRENGTH, dark);
-        float outline = outside * alpha * mix(1.0, pole, vertical * vertical);
+        float lightOutline = $LIGHT_OUTLINE_ALPHA * mix($LIGHT_POLE_STRENGTH, 1.0, side);
+        float darkOutline = $DARK_OUTLINE_ALPHA * (0.9 * side + $DARK_POLE_STRENGTH * (1.0 - turn));
+        float outline = outside * mix(lightOutline, darkOutline, dark);
 
         float inset = max(distance / density, 0.0);
-        float light;
-        if (dark < 0.5) {
-            float band = 1.0 - smoothstep(max(density - 2.0, 0.0), density, distance);
-            light = $LIGHT_RIM_INTENSITY * band * vertical * vertical * inside;
-        } else {
-            float top = 0.33 * max(1.0 - inset / 1.16, 0.0) + 0.086 * exp(-inset / 1.7);
-            float side = 0.16 * max(1.0 - inset / 0.98, 0.0);
-            light = mix(side, top, pow(vertical, 2.9));
-            float u = x / radius;
-            float shoulder = smoothstep(-0.63, 0.10, u) * (1.0 - smoothstep(0.34, 0.81, u));
-            light *= 1.0 - 0.28 * shoulder;
-            light *= inside;
-        }
         float v = clamp(distance / max(density, 2.0), 0.0, 1.0);
-        float fade = v * v * v * (v * (v * 6.0 - 15.0) + 10.0);
-        // Ease the inner shadow at each tip so it doesn't read as a second stroke.
+        float fade = 1.0 - v * v * v * (v * (v * 6.0 - 15.0) + 10.0);
+        float edgeLight = dark < 0.5 ? lightTipAlpha * fade : 0.16 * max(1.0 - inset / 0.98, 0.0);
         float strength = mix($LIGHT_EDGE_SHADOW_ALPHA, $DARK_EDGE_SHADOW_ALPHA, dark);
-        float falloff = mix(0.5, 1.0, smoothstep(0.0, 0.6, vertical));
-        float shadow = strength * falloff * (1.0 - fade) * (inside - light);
+        float light = edgeLight * inside;
 """
 
 internal const val CAPSULE_RIM_SHADER = CAPSULE_RIM_BASE + """
+        float top;
+        if (dark < 0.5) {
+            float band = 1.0 - smoothstep(max(density - 2.0, 0.0), density, distance);
+            top = $LIGHT_RIM_INTENSITY * band;
+        } else {
+            top = 0.33 * max(1.0 - inset / 1.16, 0.0) + 0.086 * exp(-inset / 1.7);
+            top *= 1.0 - 0.12 * turn;
+        }
+        light = mix(light, top * inside, pole);
+        // Keep the straight rim intact while clearing the shadow under the cap highlight.
+        float shadow = strength * mix(1.0, 0.5 * side, turn) * fade * (inside - light);
         return half4(light, light, light, light + shadow + outline);
     }
 """
 
-// Carry the light and dark highlight weights in green and blue. The blender uses
-// the glass already under the rim, so no source capture or second rim pass is needed.
+// R carries white, G the outer tint or inner highlight, B the light theme flag.
+// Keep all three premultiplied for the shared Skia and Android blender.
 internal const val CAPSULE_LIGHT_SHADER = CAPSULE_RIM_BASE + """
-        if (inset >= $CAPSULE_HIGHLIGHT_REACH_DP || x >= 0.8 * radius || inside == 0.0) {
-            return half4(light, 0.0, 0.0, light + shadow + outline);
+        if (inside == 0.0) {
+            return half4(0.0, turn * outline, (1.0 - dark) * outline, outline);
         }
 
-        // A single-pixel light rim has no room for a separate halo.
+        // Fade into the original soft glow beyond the bright band.
+        float tail = 0.0;
+        if (dark > 0.0 && inset > 2.0) {
+            float shoulder = smoothstep(-0.63, 0.10, u) * (1.0 - smoothstep(0.34, 0.81, u));
+            tail = 0.086 * exp(-inset / 1.7) * pow(vertical, 2.9);
+            tail *= 1.0 - 0.28 * shoulder;
+            tail *= smoothstep(2.0, $CAPSULE_HIGHLIGHT_REACH_DP, inset);
+        }
+        if (inset >= $CAPSULE_HIGHLIGHT_REACH_DP) return half4(tail, 0.0, 0.0, tail);
+
         float spread = dark < 0.5
             ? clamp(2.0 * density - 2.0, 1.0, $CAPSULE_HIGHLIGHT_REACH_DP)
             : $CAPSULE_HIGHLIGHT_REACH_DP;
-        float cap = 1.0 - smoothstep(0.0, 0.8, x / radius);
-        float band = cap * (1.0 - smoothstep(max(0.5, spread - 1.0), spread, inset));
+        float band = 1.0 - smoothstep(max(0.5, spread - 1.0), spread, inset);
         float glow = exp(-1.06 * inset) * (1.0 - 0.5 * smoothstep(0.75, 1.25, inset));
-        // Haze fades the tint along its circular edge, before our smoother rim turns.
+        // Haze fades the tint along the original curve before the shoulder turns.
         float depth = radius - length(float2(max(x, 0.0), p.y));
         float edge = 1.0 - smoothstep(0.0, 1.25 * density, depth);
-        float lift = dark < 0.5 ? 0.5 * glow + 0.28 * edge : 0.33 * glow + 0.1 * edge;
-        lift *= inside * band;
-        float white = light * (1.0 - band) + lift;
-        float opacity = white + shadow * (1.0 - band) + outline;
-        return half4(white, lift * (1.0 - dark), lift * dark, opacity);
+        float straight = smoothstep(0.0, 0.25 * radius, halfSize.x - radius);
+        float top = dark < 0.5 ? 0.5 * glow + 0.28 * edge : 0.33 * glow + 0.1 * edge;
+        float lift = top * inside * pole * band * mix(0.90, 1.0, straight);
+        lift *= 1.0 - dark * turn * (0.12 + 0.3 * side);
+        float white = light * side + lift + tail;
+        float shadow = 0.5 * strength * side * fade * (inside - light);
+        float opacity = white + shadow + outline;
+        return half4(white, lift, (1.0 - dark) * opacity, opacity);
     }
 """
 
 internal const val CAPSULE_LIGHT_BLENDER = """
     float4 main(float4 rim, float4 glass) {
         float4 color = float4(rim.rrr, rim.a) + (1.0 - rim.a) * glass;
-        if (rim.g + rim.b == 0.0) return color;
+        // Neither the flat outline nor the soft inner tail needs color correction.
+        if (rim.g == 0.0 && (rim.r == rim.a || rim.r == 0.0)) return color;
 
         float luma = dot(glass.rgb, float3(0.2126, 0.7152, 0.0722));
         float3 chroma = glass.rgb - luma;
-        // Roll off bright backgrounds without washing out saturated edges.
-        float rolloff = smoothstep(0.65, 0.95, luma);
-        color.rgb += rim.g * (0.14 * luma + 1.32 * chroma);
-        color.rgb += rim.b * (1.95 * chroma - 0.03 * luma - 0.26 * rolloff);
+        // The outer outline carries no white. When white fills the entire alpha,
+        // the remaining glow already has the intended color.
+        float lift = rim.r == 0.0 ? 0.0 : rim.g;
+        float shade = rim.r == 0.0 ? rim.g : rim.a - rim.r;
+        float edge = rim.r == rim.a ? 0.0 : rim.r - lift;
+        float3 shift;
+        if (rim.b > 0.0) {
+            float tint = shade + 0.65 * edge;
+            shift = lift * (0.14 * luma + 1.32 * chroma);
+            shift += tint * chroma - shade * min(1.25 * luma, glass.a - luma);
+        } else {
+            float rolloff = smoothstep(0.65, 0.95, luma);
+            shift = lift * (1.95 * chroma - 0.03 * luma - 0.26 * rolloff);
+            shift += (shade + 1.1 * edge) * chroma;
+        }
+        // Protect the weaker channels of saturated backgrounds from clipping to black.
+        color.rgb = max(color.rgb + shift, 0.3 * glass.rgb);
         return float4(clamp(color.rgb, 0.0, color.a), color.a);
     }
 """
