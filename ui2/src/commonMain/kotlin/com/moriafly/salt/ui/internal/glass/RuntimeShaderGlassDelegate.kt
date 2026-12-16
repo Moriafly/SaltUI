@@ -2669,6 +2669,11 @@ internal fun createRetainedGlassRimRenderEffect(
         inputs = arrayOf(null),
     )
 
+private object BlurTapUniformNames {
+    val offsets: Array<out String> = Array(SemanticBlurKernel.MAX_TAP_PAIRS) { "offset$it" }
+    val weights: Array<out String> = Array(SemanticBlurKernel.MAX_TAP_PAIRS) { "weight$it" }
+}
+
 internal fun RuntimeShaderUniformProvider.setGlassBlurUniforms(
     key: GlassBlurEffectKey,
     kernel: SemanticBlurKernel,
@@ -2695,8 +2700,8 @@ internal fun RuntimeShaderUniformProvider.setGlassBlurUniforms(
     setFloatUniform("centerWeight", kernel.centerWeight)
     repeat(SemanticBlurKernel.MAX_TAP_PAIRS) { index ->
         val tap = kernel.taps.getOrNull(index)
-        setFloatUniform("offset$index", tap?.offsetPx ?: 0f)
-        setFloatUniform("weight$index", tap?.weight ?: 0f)
+        setFloatUniform(BlurTapUniformNames.offsets[index], tap?.offsetPx ?: 0f)
+        setFloatUniform(BlurTapUniformNames.weights[index], tap?.weight ?: 0f)
     }
 }
 
