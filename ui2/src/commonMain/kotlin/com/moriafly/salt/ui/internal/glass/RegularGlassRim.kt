@@ -168,7 +168,8 @@ private const val CAPSULE_RIM_BASE = """
         float reach = dark < 0.5
             ? max(density * $CAPSULE_HIGHLIGHT_REACH_DP, 2.0)
             : density * $DARK_RIM_REACH_DP;
-        float outerLimit = radius + $DARK_ROUND_OUTLINE_DP * density + 0.5;
+        float darkWidth = $DARK_ROUND_OUTLINE_DP * density;
+        float outerLimit = radius + darkWidth + 0.5;
         if (arcLength >= outerLimit || arcLength < radius - reach) return half4(0.0);
 
         float normalLength = x >= span ? arcLength : max(length(float2(arcX * slope, p.y)), 0.001);
@@ -183,12 +184,22 @@ private const val CAPSULE_RIM_BASE = """
         float width = mix($LIGHT_ROUND_OUTLINE_DP, $DARK_ROUND_OUTLINE_DP, max(dark, side)) * density;
         float inside = clamp(distance + 0.5, 0.0, 1.0);
         float outside = clamp(distance + width + 0.5, 0.0, 1.0) - inside;
+        float fadeWidth = max(density, 2.0);
+        if (dark > 0.5 && darkWidth < 1.0) {
+            // Subpixel strokes alternate between one and two columns around the arc.
+            // Soften coverage peaks most on diagonals, without widening the stroke.
+            float diagonal = 4.0 * pole * side;
+            float peak = outside * (side * outside + diagonal);
+            outside *= 1.0 - (1.0 - darkWidth) * peak;
+            // Let the inner shadow follow the display scale at the sides.
+            fadeWidth = mix(fadeWidth, density, side);
+        }
         float lightOutline = $LIGHT_OUTLINE_ALPHA * mix($LIGHT_POLE_STRENGTH, 1.0, side);
         float darkOutline = $DARK_OUTLINE_ALPHA * (0.9 * side + $DARK_POLE_STRENGTH * (1.0 - turn));
         float outline = outside * mix(lightOutline, darkOutline, dark);
 
         float inset = max(distance / density, 0.0);
-        float v = clamp(distance / max(density, 2.0), 0.0, 1.0);
+        float v = clamp(distance / fadeWidth, 0.0, 1.0);
         float fade = 1.0 - v * v * v * (v * (v * 6.0 - 15.0) + 10.0);
         float edgeLight = dark < 0.5 ? lightTipAlpha * fade : 0.16 * max(1.0 - inset / 0.98, 0.0);
         float strength = mix($LIGHT_EDGE_SHADOW_ALPHA, $DARK_EDGE_SHADOW_ALPHA, dark);

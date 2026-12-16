@@ -193,6 +193,42 @@ class GlassRenderingTest {
     }
 
     @Test
+    fun darkRoundEndsKeepAnEvenOutlineAtFractionalScale() {
+        val density = Density(1.5f)
+        for (width in listOf(32.dp, 76.dp)) {
+            val pixels = renderGlass(
+                isDarkTheme = true,
+                surfaceSize = DpSize(width, 32.dp),
+                density = density
+            ) {
+                Box(Modifier.fillMaxSize().background(Color(0xFF848484)))
+            }
+            val center = pixels.height / 2
+            val widthPx = with(density) { width.roundToPx() }
+            val left = (pixels.width - widthPx) / 2
+            val right = pixels.width - left - 1
+            val body = pixels[pixels.width / 2, center].red
+            for ((x, inward) in listOf(left to 1, right to -1)) {
+                // Follow the darkest pixel as the arc crosses columns above and below the center.
+                fun outline(y: Int) = (-2..6).minOf { dx -> pixels[x + dx * inward, y].red }
+
+                val context = "width=$width, x=$x"
+                val inside = pixels[x, center].red
+                assertTrue(body - outline(center) > 0.12f, "Missing outline at $context")
+                assertEquals(body, inside, absoluteTolerance = 0.02f, message = context)
+                for (y in center - 13..center + 13) {
+                    assertEquals(
+                        expected = outline(y - 1),
+                        actual = outline(y),
+                        absoluteTolerance = 0.06f,
+                        message = "Uneven outline at y=$y, $context"
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
     fun lightGlassKeepsAFaintVisibleEdgeOnWhiteAndLightGray() {
         for (backdrop in listOf(Color.White, Color(0xFFF2F2F2))) {
             val pixels = renderGlass(isDarkTheme = false, surfaceSize = DpSize(44.dp, 44.dp)) {
