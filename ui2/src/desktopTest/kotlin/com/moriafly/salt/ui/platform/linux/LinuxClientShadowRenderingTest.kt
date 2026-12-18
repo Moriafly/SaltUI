@@ -98,6 +98,18 @@ class LinuxClientShadowRenderingTest {
                         for (y in top..bottom) {
                             assertEquals(fill.toArgb(), image.getColor(center, y))
                         }
+                        // The straight sides must keep the full fade outside the content.
+                        val middle = image.height / 2
+                        for (edge in listOf(left, right)) {
+                            var previousAlpha = 0
+                            for (distance in margin downTo 1) {
+                                val x = if (edge == left) left - distance else right + distance
+                                val alpha = image.getColor(x, middle) ushr 24
+                                assertTrue(alpha >= previousAlpha)
+                                previousAlpha = alpha
+                            }
+                            assertTrue(previousAlpha in 1..127)
+                        }
                         assertTrue((image.getColor(center, bottom + 1) ushr 24) in 1..127)
                     }
                 }

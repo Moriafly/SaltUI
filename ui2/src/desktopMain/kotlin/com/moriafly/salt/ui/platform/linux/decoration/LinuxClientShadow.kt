@@ -323,16 +323,18 @@ internal fun Modifier.linuxClientShadow(
 
     // Include the antialiased outer edge and the vertical shadow offset in every clip.
     val shadowBounds = contentBounds.inflate(maxGrowPx + offsetYPx + 1f)
+    // Keep the top and bottom clips through the full radius, including the original
+    // corner seams. Only the straight sides can shrink to a guard for antialiasing.
+    val sideInset = if (useBands) 3f else contentRadiusPx
     // Align shared clip edges to pixels so fractional density cannot blend a seam twice.
     val opaqueBounds = Rect(
-        left = ceil(contentRadiusPx),
+        left = ceil(sideInset),
         top = ceil(contentRadiusPx),
-        right = floor(size.width - contentRadiusPx),
+        right = floor(size.width - sideInset),
         bottom = floor(size.height - contentRadiusPx)
     )
     val shadowDrawBounds = if (isBackgroundOpaque && !opaqueBounds.isEmpty) {
         // Disjoint rectangular clips let the GPU scissor away the opaque interior before shading.
-        // Keep a full corner-radius band so the existing rounded-edge blending remains unchanged.
         listOf(
             Rect(
                 left = shadowBounds.left,
