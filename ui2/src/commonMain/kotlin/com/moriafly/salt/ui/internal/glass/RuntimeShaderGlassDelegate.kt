@@ -171,7 +171,7 @@ internal class RuntimeShaderGlassDelegate(
         private set
 
     // What the last fused record drew, for canReuseFusedRecording.
-    private var fusedRecordLayerBlurFactor: Float = Float.NaN
+    private var fusedRecordLayerBlur: GlassLayerBlur? = null
     private var fusedRecordCoordinates: GlassCoordinates? = null
     private var fusedRecordBlurred: GraphicsLayer? = null
     internal var detailRecordCount: Int = 0
@@ -238,10 +238,7 @@ internal class RuntimeShaderGlassDelegate(
 
             val blurRequired =
                 !supportsFusedGlassRenderEffect && shouldBlur(params, currentRenderEffects)
-            // A fused layer blur holds its reduced copy in the blurred slot, which the fused path
-            // otherwise leaves empty, and draws its sharp share straight from the source.
-            val layerBlurRequired =
-                supportsFusedGlassRenderEffect && currentPreparedRender.layerBlurFactor > 0f
+            val layerBlurRequired = currentPreparedRender.layerBlur is GlassLayerBlur.Separate
             val depthMixRequired =
                 !supportsFusedGlassRenderEffect && shouldDepthMix(params, currentRenderEffects)
             val refractionDetailRequired = !supportsFusedGlassRenderEffect &&
@@ -344,7 +341,7 @@ internal class RuntimeShaderGlassDelegate(
         val params = currentPreparedRender.params
         val interactionUniforms = currentPreparedRender.interactionUniforms
         val currentRenderEffects = trace(GlassTraceSection.PrepareEffects) {
-            getFusedRenderEffects(currentPreparedRender, backdrop = true)
+            getFusedRenderEffects(currentPreparedRender)
         }
         val interactionPatch = if (currentPreparedRender.interactionTopology.hasLighting) {
             resolveGlassInteractionPatch(
@@ -557,23 +554,17 @@ internal class RuntimeShaderGlassDelegate(
                     availability = preparedStageAvailability ?: stageAvailability(params, effects),
                 )
                 if (supportsFusedGlassRenderEffect) {
-                    val baseInputsChanged =
-                        previousInputs == null || !previousInputs.hasSameBaseAs(currentInputs)
                     val reuseRecording =
                         !shouldRecordSource && retainedOutputAvailable && previousInputs != null &&
-                            (
-                                !baseInputsChanged ||
-                                    canReuseFusedRecording(
-                                        previousInputs,
-                                        currentInputs,
-                                        render.layerBlurFactor,
-                                        params.coordinates
-                                    )
+                            canReuseFusedRecording(
+                                previous = previousInputs,
+                                current = currentInputs,
+                                render = render
                             )
                     val completedOptical = requireRetainedStage(
                         if (reuseRecording) {
                             layers.optical?.takeUnless { it.isReleased }?.also { optical ->
-                                if (baseInputsChanged) {
+                                if (!previousInputs.hasSameBaseAs(currentInputs)) {
                                     optical.renderEffect =
                                         effects.optical.asComposeRenderEffect()
                                 }
@@ -582,9 +573,8 @@ internal class RuntimeShaderGlassDelegate(
                             trace(GlassTraceSection.Optical) {
                                 recordFusedOutput(
                                     source = source,
-                                    params = params,
-                                    renderEffect = effects.optical,
-                                    layerBlurFactor = render.layerBlurFactor,
+                                    render = render,
+                                    renderEffect = effects.optical
                                 )
                             }
                         },
@@ -617,7 +607,12 @@ internal class RuntimeShaderGlassDelegate(
                     }
                     if (render.alpha >= 1f) {
                         trace(GlassTraceSection.Compose) {
-                            drawCompletedLayer(completedOptical, context, params, alpha = 1f)
+                            drawCompletedLayer(
+                                layer = completedOptical,
+                                context = context,
+                                coordinates = render.opticalKey.coordinates,
+                                alpha = 1f
+                            )
                         }
                     } else {
                         val groupAlpha = requireRetainedStage(
@@ -637,9 +632,9 @@ internal class RuntimeShaderGlassDelegate(
                             ) {
                                 trace(GlassTraceSection.Compose) {
                                     drawCompletedLayer(
-                                        completedOptical,
-                                        context,
-                                        params,
+                                        layer = completedOptical,
+                                        context = context,
+                                        coordinates = render.opticalKey.coordinates,
                                         alpha = 1f
                                     )
                                 }
@@ -934,9 +929,9 @@ internal class RuntimeShaderGlassDelegate(
                 }
                 // Whole pixels, so the trim does not thin the outline's own anti-aliased edge.
                 drawCompletedLayer(
-                    rim,
-                    context,
-                    params,
+                    layer = rim,
+                    context = context,
+                    coordinates = params.coordinates,
                     alpha = render.alpha,
                     clipOutsetPx = ceil(effect.nodeClipOutsetPx())
                 )
@@ -1023,6 +1018,7 @@ internal class RuntimeShaderGlassDelegate(
         lastSuccessfulSourceSnapshot = null
         lastSuccessfulStageInputs = null
         fusedRecordCoordinates = null
+        fusedRecordLayerBlur = null
         fusedRecordBlurred = null
     }
 
@@ -1327,11 +1323,10 @@ internal class RuntimeShaderGlassDelegate(
      */
     private inline fun DrawScope.drawPresented(
         context: HazeEffectRuntimeDrawScope,
-        params: GlassRenderParams,
+        coordinates: GlassCoordinates,
         clipOutsetPx: Float = 0f,
         crossinline block: DrawScope.() -> Unit,
     ) {
-        val coordinates = params.coordinates
         if (coordinates.pixelAligned) {
             // Coverage extends past the material so filtering at its edge reads Glass; the node trims it.
             // A path clip is antialiased on every platform, unlike Android's rectangle clip, so a node
@@ -1436,11 +1431,12 @@ internal class RuntimeShaderGlassDelegate(
 
     private fun DrawScope.recordFusedOutput(
         source: GraphicsLayer,
-        params: GlassRenderParams,
-        renderEffect: PlatformRenderEffect,
-        layerBlurFactor: Float,
+        render: GlassPreparedRender,
+        renderEffect: PlatformRenderEffect
     ): GraphicsLayer? {
         val layer = layers.optical?.takeUnless { it.isReleased } ?: return null
+        val params = render.params
+        val layerBlur = render.layerBlur
         source.alpha = 1f
         source.blendMode = BlendMode.SrcOver
         layer.alpha = 1f
@@ -1448,22 +1444,36 @@ internal class RuntimeShaderGlassDelegate(
         layer.compositingStrategy = CompositingStrategy.Auto
         layer.renderEffect = renderEffect.asComposeRenderEffect()
         var blurred: GraphicsLayer? = null
-        if (layerBlurFactor > 0f) {
-            blurred = layers.blurred?.takeUnless { it.isReleased } ?: return null
-            recordLayerBlurDepthInput(
+        when (layerBlur) {
+            is GlassLayerBlur.Compact -> recordGlassLayer(
                 layer = layer,
-                source = source,
-                blurred = blurred,
-                params = params,
-                factor = layerBlurFactor,
-            )
-        } else {
-            recordGlassLayer(layer, params.coordinates.sampleSize.roundToIntSize()) {
+                size = layerBlur.size
+            ) {
+                val reduction = layerBlur.reduction
+                translate(-layerBlur.cropOrigin) {
+                    scale(reduction.scaleX, reduction.scaleY, pivot = Offset.Zero) {
+                        drawLayer(source)
+                    }
+                }
+            }
+
+            is GlassLayerBlur.Separate -> {
+                blurred = layers.blurred?.takeUnless { it.isReleased } ?: return null
+                recordLayerBlurDepthInput(
+                    layer = layer,
+                    source = source,
+                    blurred = blurred,
+                    params = params,
+                    blur = layerBlur
+                )
+            }
+
+            null -> recordGlassLayer(layer, params.coordinates.sampleSize.roundToIntSize()) {
                 drawLayer(source)
             }
         }
         opticalRecordCount++
-        fusedRecordLayerBlurFactor = layerBlurFactor
+        fusedRecordLayerBlur = layerBlur
         fusedRecordCoordinates = params.coordinates
         fusedRecordBlurred = blurred
         return layer
@@ -1474,23 +1484,26 @@ internal class RuntimeShaderGlassDelegate(
      * record stays valid and the optical layer needs only its new effect. HWUI then applies that
      * effect to the retained layers without re-rendering them, which a re-record would force (#1918).
      *
-     * The record draws the source, the depth and, through [layerBlurFactor], the reduced blurred copy
-     * at [coordinates], so each of those must match what it last drew.
+     * A switch between separate and compact blur changes the recorded content even if the
+     * optical uniforms stay the same. A separate blur also retains a specific child layer.
      */
     private fun canReuseFusedRecording(
         previous: GlassStageInputs,
         current: GlassStageInputs,
-        layerBlurFactor: Float,
-        coordinates: GlassCoordinates,
-    ): Boolean = previous.blur == current.blur &&
-        previous.depth.compareTo(current.depth) == 0 &&
-        previous.detail == current.detail &&
-        fusedRecordLayerBlurFactor.compareTo(layerBlurFactor) == 0 &&
-        fusedRecordCoordinates == coordinates &&
-        (
-            layerBlurFactor <= 0f ||
-                fusedRecordBlurred.let { it != null && it === layers.blurred && !it.isReleased }
-        )
+        render: GlassPreparedRender
+    ): Boolean {
+        if (previous.blur != current.blur || previous.depth.compareTo(current.depth) != 0 ||
+            previous.detail != current.detail || fusedRecordLayerBlur != render.layerBlur ||
+            fusedRecordCoordinates != render.params.coordinates
+        ) {
+            return false
+        }
+        if (render.layerBlur !is GlassLayerBlur.Separate) {
+            return true
+        }
+        val blurred = fusedRecordBlurred ?: return false
+        return blurred === layers.blurred && !blurred.isReleased
+    }
 
     private fun DrawScope.recordOptical(
         input: GraphicsLayer,
@@ -1865,14 +1878,14 @@ internal class RuntimeShaderGlassDelegate(
     private fun DrawScope.drawCompletedLayer(
         layer: GraphicsLayer,
         context: HazeEffectRuntimeDrawScope,
-        params: GlassRenderParams,
+        coordinates: GlassCoordinates,
         alpha: Float,
         clipOutsetPx: Float = 0f,
     ) {
         layer.clip = effect.shouldClipToNodeBounds()
         layer.alpha = alpha
         clipToNodeBounds {
-            drawPresented(context, params, clipOutsetPx) {
+            drawPresented(context, coordinates, clipOutsetPx) {
                 drawLayer(layer)
             }
             glassOutsetDrawForTest?.invoke(this)
@@ -1893,7 +1906,12 @@ internal class RuntimeShaderGlassDelegate(
         context: HazeEffectRuntimeDrawScope,
         params: GlassRenderParams,
     ) {
-        drawCompletedLayer(optical, context, params, alpha = 1f)
+        drawCompletedLayer(
+            layer = optical,
+            context = context,
+            coordinates = params.coordinates,
+            alpha = 1f
+        )
         if (interactionOutput != null && interactionPatch != null) {
             drawCompletedPatch(
                 layer = interactionOutput,
@@ -1918,7 +1936,7 @@ internal class RuntimeShaderGlassDelegate(
         layer.alpha = alpha
         layer.blendMode = blendMode
         clipToNodeBounds {
-            drawPresented(context, params) {
+            drawPresented(context, params.coordinates) {
                 val compositeBounds = patch.compositeBounds.translate(
                     translateX = -patch.bounds.left,
                     translateY = -patch.bounds.top,
@@ -2063,26 +2081,25 @@ internal class RuntimeShaderGlassDelegate(
         stageShadersCoverageOutset = coverageOutset
     }
 
-    private fun getFusedRenderEffects(
-        render: GlassPreparedRender,
-        backdrop: Boolean = false,
-    ): GlassRenderEffects {
+    private fun getFusedRenderEffects(render: GlassPreparedRender): GlassRenderEffects {
         invalidateStageShadersOnVariantChange(render)
         updateRimEffect(render.rimKey)
-        val backdropBackground = render.params.sourceBackgroundColor.takeIf {
-            backdrop && it.alpha > 0f
+        val params = render.params
+        val backdropBackground = params.sourceBackgroundColor.takeIf {
+            params.isBackdrop && it.alpha > 0f
         }
-        val backdropMergedBackground = render.params.mergedBackground.takeIf { backdrop }
+        val backdropMergedBackground = params.mergedBackground.takeIf { params.isBackdrop }
         val interaction = render.interactionUniforms.takeIf { render.interactionTopology.hasOptics }
-        // A layer blur draws the blur and depth mix as the optical layer's content: the effect has neither.
-        val layerBlur = !backdrop && render.layerBlurFactor > 0f
-        val blurKey = render.blurKey.takeUnless { layerBlur }
-        val depth = if (layerBlur) 0f else render.params.depth
+        val layerBlur = render.layerBlur
+        val compact = layerBlur as? GlassLayerBlur.Compact
+        val blurKey = render.blurKey.takeIf { layerBlur == null }
+        val depth = if (layerBlur == null) params.depth else 0f
         val currentFusedKey = fusedEffectKey
         // Compare the components first, so an unchanged frame does not build a key to throw away.
         val fusedKeyChanged =
             currentFusedKey == null || fusedEffect == null || !currentFusedKey.matches(
                 blur = blurKey,
+                compact = compact,
                 depth = depth,
                 optical = render.opticalKey,
                 detail = render.refractionDetailKey,
@@ -2093,6 +2110,7 @@ internal class RuntimeShaderGlassDelegate(
         if (fusedKeyChanged) {
             val nextFusedEffectKey = GlassFusedEffectKey(
                 blur = blurKey,
+                compact = compact,
                 depth = depth,
                 optical = render.opticalKey,
                 detail = render.refractionDetailKey,
@@ -2253,6 +2271,11 @@ internal class RuntimeShaderGlassDelegate(
         backdropInput: PlatformRenderEffect?,
         backdropChanged: Boolean
     ): PlatformRenderEffect? {
+        val compact = inputKey.compact
+        if (compact != null) {
+            fusedBlurEffect = null
+            return wrapRuntimeShaderConstruction { compact.createInput() }
+        }
         val blur = inputKey.blur
         if (inputKey.depth <= 0.0001f || blur == null || blur.plan.isIdentity) {
             fusedBlurEffect = null
@@ -2405,6 +2428,7 @@ internal data class GlassRenderEffects(
 
 internal data class GlassFusedEffectKey(
     val blur: GlassBlurEffectKey?,
+    val compact: GlassLayerBlur.Compact?,
     val depth: Float,
     val optical: GlassOpticalEffectKey,
     val detail: GlassRefractionDetailEffectKey?,
@@ -2420,6 +2444,7 @@ internal data class GlassFusedEffectKey(
  */
 internal fun GlassFusedEffectKey.matches(
     blur: GlassBlurEffectKey?,
+    compact: GlassLayerBlur.Compact?,
     depth: Float,
     optical: GlassOpticalEffectKey,
     detail: GlassRefractionDetailEffectKey?,
@@ -2427,6 +2452,7 @@ internal fun GlassFusedEffectKey.matches(
     backdropBackground: Color?,
     backdropMergedBackground: GlassMergedField?,
 ): Boolean = this.blur == blur &&
+    this.compact == compact &&
     this.depth.compareTo(depth) == 0 &&
     this.optical == optical &&
     this.detail == detail &&
@@ -2436,6 +2462,7 @@ internal fun GlassFusedEffectKey.matches(
 
 internal data class GlassDepthInputKey(
     val blur: GlassBlurEffectKey?,
+    val compact: GlassLayerBlur.Compact?,
     val depth: Float,
     val sampleSize: Size,
     val interactionOptics: Boolean,
@@ -2466,6 +2493,7 @@ internal data class GlassDepthInputKey(
 
 private fun GlassFusedEffectKey.depthInputKey(cornerShader: GlassCornerShader) = GlassDepthInputKey(
     blur = blur,
+    compact = compact,
     depth = depth,
     sampleSize = optical.coordinates.sampleSize,
     interactionOptics = interaction != null,
@@ -3145,58 +3173,19 @@ internal inline fun requireDrawableMaterialSize(
 }
 
 /**
- * The scale factor at which this render blurs a reduced copy of its source, drawn by
- * [recordLayerBlurDepthInput], or 0 to chain the platform blur and depth mix into the fused effect.
- *
- * Only a wide blur that the platform would itself downsample takes it: the platform blur halves its
- * input until the blur is small, blurs, re-expands it and then mixes it with the sharp source, a pass
- * each. Drawing a reduced copy, and the re-expansion and mix in the optical layer's own content pass,
- * saves those passes.
- */
-internal fun GlassPreparedRender.resolveLayerBlurFactor(): Float =
-    params.resolveLayerBlurFactor(
-        blurKey?.plan,
-        refractionDetailActive =
-            refractionDetailKey != null
-    )
-
-/** [GlassPreparedRender.resolveLayerBlurFactor] before the render is prepared, for its layer plan. */
-internal fun GlassRenderParams.resolveLayerBlurFactor(
-    blurPlan: SemanticBlurPlan?,
-    refractionDetailActive: Boolean,
-): Float {
-    val plan = blurPlan ?: return 0f
-    val targetSigma = layerBlurSigmaPx
-    if (targetSigma <= 0f || refractionDetailActive || depth <= 0.0001f) return 0f
-    if (plan.isIdentity || !plan.usesNativeWideBlur || progressive != null) return 0f
-    // Margin cells repeat the capture's edges inside the sample; keep the platform chain there.
-    if (!coordinates.capturesWholeSample()) return 0f
-    val factor = plan.sigmaPx / targetSigma
-    return if (factor > 1f) factor else 0f
-}
-
-/** The size of the reduced copy a [GlassPreparedRender.layerBlurFactor] render blurs. */
-internal fun IntSize.reducedForLayerBlur(factor: Float): IntSize = IntSize(
-    ceil(width / factor).toInt().coerceAtLeast(1),
-    ceil(height / factor).toInt().coerceAtLeast(1),
-)
-
-/**
- * Records the depth input of a [GlassPreparedRender.layerBlurFactor] render as [layer]'s content: the
- * sharp source at `1 - depth`, plus a copy of it reduced by [factor], blurred at the target sigma,
- * scaled back up and added at `depth`. That sum is the platform depth mix, translucent sources too.
+ * Record the sharp share plus the reduced blurred copy at its original pitch. This separate
+ * layer also supports depth mixing and optics that reach outside the material.
  */
 private fun DrawScope.recordLayerBlurDepthInput(
     layer: GraphicsLayer,
     source: GraphicsLayer,
     blurred: GraphicsLayer,
     params: GlassRenderParams,
-    factor: Float,
+    blur: GlassLayerBlur.Separate,
 ) {
     val sampleSize = params.coordinates.sampleSize.roundToIntSize()
-    val reduced = sampleSize.reducedForLayerBlur(factor)
-    val radius = SemanticBlurKernel.sigmaToRadius(params.layerBlurSigmaPx)
-    val effect = BlurEffect(radius, radius, TileMode.Clamp)
+    val reduced = blur.size
+    val effect = BlurEffect(blur.radiusPx, blur.radiusPx, TileMode.Clamp)
     // An equal effect leaves the layer's platform effect in place.
     if (blurred.renderEffect != effect) blurred.renderEffect = effect
     blurred.alpha = params.depth
