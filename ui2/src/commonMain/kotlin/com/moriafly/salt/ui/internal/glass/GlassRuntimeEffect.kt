@@ -28,7 +28,6 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.roundToIntSize
 import dev.chrisbanes.haze.Bitmask
 import dev.chrisbanes.haze.HazeEffectBackdrop
 import dev.chrisbanes.haze.HazeEffectContentTransform
@@ -121,6 +120,9 @@ private fun ResolvedGlassStyle.hasSameBudgetParams(other: ResolvedGlassStyle): B
         (resolvedOptics.progressive == null) == (other.resolvedOptics.progressive == null) &&
         resolvedOptics.refractionStrength == other.resolvedOptics.refractionStrength &&
         resolvedOptics.refractionScalePx == other.resolvedOptics.refractionScalePx &&
+        resolvedOptics.refractionFoldStrength == other.resolvedOptics.refractionFoldStrength &&
+        cornerRadii == other.cornerRadii &&
+        (mergedField == null) == (other.mergedField == null) &&
         resolvedOptics.refractionHeightPx == other.resolvedOptics.refractionHeightPx &&
         resolvedOptics.edgeRefractionWidthPx == other.resolvedOptics.edgeRefractionWidthPx &&
         resolvedOptics.refractionDetailIntensity ==
@@ -1129,69 +1131,36 @@ internal class GlassRuntimeEffect() :
                     return@buildPlan GlassRetainedLayerPlan(emptyList())
                 }
                 val outputSize = context.modifierSize.outsetToIntSize(nodeClipOutsetPx())
-                val params =
-                    buildGlassRenderParams(
-                        style,
-                        coordinates,
-                        performanceMode.usesCircularCornerOptics(),
-                        performanceMode.resolveGlassLayerBlurSigma()
-                    )
+                val params = buildGlassRenderParams(
+                    style = style,
+                    coordinates = coordinates,
+                    isBackdrop = backdrop,
+                    circularCornerOptics = performanceMode.usesCircularCornerOptics(),
+                    layerBlurSigmaPx = performanceMode.resolveGlassLayerBlurSigma()
+                )
                 val interactionPatchSize = resolveGlassInteractionPatchSize(
-                    params,
+                    params = params,
                     radiusFraction = interaction.radiusFraction,
                     topology = interactionTopology,
                 )
-                val interactionLayersActive =
-                    interactionPatchSize.width > 0 && interactionPatchSize.height > 0
-                if (backdrop) {
-                    buildGlassBackdropLayerPlan(
-                        sampleSize = coordinates.sampleSize.roundToIntSize(),
-                        rimActive = hasGlassRim(
-                            params.specularIntensity,
-                            params.edgeShadow,
-                            params.rimHighlight,
-                            params.edgeOutline
-                        ),
+                val refractionDetailActive = !backdrop &&
+                    params.activeRefractionDetailEffectKey(params.refractionDetailIntensity) != null
+                params.buildLayerPlan(
+                    groupCompositeSize = params.resolveGroupCompositeSize(
+                        outputSize = outputSize,
+                        alpha = style.alpha,
                         interactionPatchSize = interactionPatchSize,
-                        interactionLightingActive = interactionTopology.hasLighting,
-                    )
-                } else {
-                    val refractionDetailActive =
-                        params.activeRefractionDetailEffectKey(params.refractionDetailIntensity) !=
-                            null
-                    buildGlassLayerPlan(
-                        sampleSize = coordinates.sampleSize.roundToIntSize(),
-                        groupCompositeSize = resolveGlassGroupCompositeSize(
-                            outputSize = outputSize,
-                            alpha = style.alpha,
-                            interactionLayersActive = interactionLayersActive,
-                            interactionTopology = interactionTopology,
-                        ),
-                        blurRadiusPx = params.blurRadiusPx,
-                        depth = params.depth,
-                        allowNativeWideBlur = params.progressive == null,
+                        interactionTopology = interactionTopology
+                    ),
+                    refractionDetailActive = refractionDetailActive,
+                    rimActive = params.hasRim,
+                    interactionPatchSize = interactionPatchSize,
+                    interactionTopology = interactionTopology,
+                    layerBlur = params.resolveLayerBlur(
                         refractionDetailActive = refractionDetailActive,
-                        rimActive = hasGlassRim(
-                            params.specularIntensity,
-                            params.edgeShadow,
-                            params.rimHighlight,
-                            params.edgeOutline
-                        ),
-                        interactionPatchSize = interactionPatchSize,
-                        interactionOpticsActive = interactionTopology.hasOptics,
-                        interactionLightingActive = interactionTopology.hasLighting,
-                        layerBlurSize = params.layerBlurSize(
-                            blurPlan = if (params.depth > 0f &&
-                                params.blurRadiusPx > 0f
-                            ) {
-                                params.blurEffectKey().plan
-                            } else {
-                                null
-                            },
-                            refractionDetailActive = refractionDetailActive,
-                        ),
+                        interactionTopology = interactionTopology
                     )
-                }
+                )
             }
             val resolvedDecision = if (requestedScaleOverride != null) {
                 val forcedPlan = buildPlan(requestedScale)
@@ -1267,7 +1236,13 @@ internal class GlassRuntimeEffect() :
         ) {
             previousPrepared.params
         } else {
-            buildGlassRenderParams(style, coordinates, circularCornerOptics, layerBlurSigma)
+            buildGlassRenderParams(
+                style = style,
+                coordinates = coordinates,
+                isBackdrop = backdrop,
+                circularCornerOptics = circularCornerOptics,
+                layerBlurSigmaPx = layerBlurSigma
+            )
         }
         val interactionUniforms = if (
             previousCoordinates != null && previousInteraction != null &&
@@ -1279,7 +1254,7 @@ internal class GlassRuntimeEffect() :
         } else {
             interaction.uniforms(coordinates)
         }
-        val sourcePrepared = buildGlassPreparedRender(
+        val exactPrepared = buildGlassPreparedRender(
             params = params,
             interactionUniforms = interactionUniforms,
             interactionTopology = interactionTopology,
@@ -1288,19 +1263,6 @@ internal class GlassRuntimeEffect() :
             outputSize = context.modifierSize.outsetToIntSize(nodeClipOutsetPx()),
             previous = previousPrepared,
         )
-        val exactPrepared = if (backdrop) {
-            sourcePrepared.copy(
-                plan = buildGlassBackdropLayerPlan(
-                    sampleSize = params.coordinates.sampleSize.roundToIntSize(),
-                    rimActive = sourcePrepared.rimKey != null,
-                    interactionPatchSize = sourcePrepared.interactionPatchSize,
-                    interactionLightingActive = sourcePrepared.interactionTopology.hasLighting,
-                ),
-                groupCompositeSize = null,
-            )
-        } else {
-            sourcePrepared
-        }
         if (!exactPrepared.plan.fitsGlassRenderBudget()) {
             val fallback = GlassRenderBudgetDecision.Fallback(
                 GlassRenderBudgetFallbackReason.ExceedsLimits,

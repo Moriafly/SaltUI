@@ -312,6 +312,7 @@ private fun Size.shortestSideDpOrNull(density: Density): Dp? {
 
 internal data class GlassRenderParams(
     val coordinates: GlassCoordinates,
+    val isBackdrop: Boolean,
     val refractionStrength: Float,
     val refractionFoldStrength: Float,
     val specularIntensity: Float,
@@ -365,39 +366,38 @@ internal data class GlassBlurEffectKey(
     val layerBlurSigmaPx: Float = 0f,
 )
 
-internal fun GlassRenderParams.blurEffectKey(): GlassBlurEffectKey {
+internal fun GlassRenderParams.createBlurPlan(): SemanticBlurPlan {
     val sampleSize = coordinates.sampleSize.roundToIntSize()
-    val plan = SemanticBlurPlan.createForSigma(
+    return SemanticBlurPlan.createForSigma(
         sampleWidth = sampleSize.width.coerceAtLeast(1),
         sampleHeight = sampleSize.height.coerceAtLeast(1),
         effectiveRadiusPx = blurRadiusPx,
         sigmaPx = blurSigmaPx,
         allowNativeWideBlur = progressive == null,
     )
-    return GlassBlurEffectKey(
-        plan = plan,
-        progressive = progressive,
-        maskOrigin = if (progressive != null) coordinates.materialOrigin else Offset.Zero,
-        maskSize = if (progressive !=
-            null
-        ) {
-            coordinates.materialSize / coordinates.scaleFactor
-        } else {
-            Size.Zero
-        },
-        maskCoordinateScale = if (progressive != null) 1f / coordinates.scaleFactor else 1f,
-        sourceIsOpaque = isSourceOpaque,
-        tapBounds = if (coordinates.pixelAligned) {
-            Rect(
-                coordinates.materialOrigin,
-                coordinates.materialSize
-            )
-        } else {
-            null
-        },
-        layerBlurSigmaPx = layerBlurSigmaPx,
-    )
 }
+
+private fun GlassRenderParams.blurEffectKey() = GlassBlurEffectKey(
+    plan = createBlurPlan(),
+    progressive = progressive,
+    maskOrigin = if (progressive != null) coordinates.materialOrigin else Offset.Zero,
+    maskSize = if (progressive != null) {
+        coordinates.materialSize / coordinates.scaleFactor
+    } else {
+        Size.Zero
+    },
+    maskCoordinateScale = if (progressive != null) 1f / coordinates.scaleFactor else 1f,
+    sourceIsOpaque = isSourceOpaque,
+    tapBounds = if (coordinates.pixelAligned) {
+        Rect(
+            coordinates.materialOrigin,
+            coordinates.materialSize
+        )
+    } else {
+        null
+    },
+    layerBlurSigmaPx = layerBlurSigmaPx,
+)
 
 private val GlassRenderParams.isSourceOpaque: Boolean
     get() = mergedField?.isBackgroundOpaque ?: (backgroundColor.alpha == 1f)
@@ -436,8 +436,10 @@ internal data class GlassOpticalEffectKey(
     val circularCornerOptics: Boolean = false,
 )
 
-internal fun GlassRenderParams.opticalEffectKey() = GlassOpticalEffectKey(
-    coordinates = coordinates,
+private fun GlassRenderParams.opticalEffectKey(
+    opticalCoordinates: GlassCoordinates
+) = GlassOpticalEffectKey(
+    coordinates = opticalCoordinates,
     refractionStrength = refractionStrength,
     refractionFoldStrength = refractionFoldStrength,
     ambientResponse = ambientResponse,
@@ -577,6 +579,14 @@ internal fun hasGlassRim(
 ): Boolean =
     specularIntensity > 0f || edgeShadow.alpha > 0f || rimHighlight.isVisible ||
         edgeOutline.isVisible
+
+internal val GlassRenderParams.hasRim: Boolean
+    get() = hasGlassRim(
+        specularIntensity = specularIntensity,
+        edgeShadow = edgeShadow,
+        rimHighlight = rimHighlight,
+        edgeOutline = edgeOutline
+    )
 
 internal fun GlassRenderParams.rimEffectKey() = GlassRimEffectKey(
     coordinates = coordinates,
@@ -879,6 +889,7 @@ private fun resolveBiasPosition(
 internal fun buildGlassRenderParams(
     style: ResolvedGlassStyle,
     coordinates: GlassCoordinates,
+    isBackdrop: Boolean,
     circularCornerOptics: Boolean = false,
     layerBlurSigmaPx: Float = 0f,
 ): GlassRenderParams {
@@ -887,6 +898,7 @@ internal fun buildGlassRenderParams(
     val blurRadiusPx = resolvedOptics.blurRadiusPx.finiteOr(0f).coerceAtLeast(0f) * scaleFactor
     return GlassRenderParams(
         coordinates = coordinates,
+        isBackdrop = isBackdrop,
         refractionStrength = resolvedOptics.refractionStrength.finiteOr(0f).coerceIn(0f, 1f),
         refractionFoldStrength = resolvedOptics.refractionFoldStrength.finiteOr(
             0f
@@ -952,33 +964,37 @@ internal fun resolveGlassInteractionPatchSize(
     )
 }
 
-internal fun buildGlassLayerPlan(
-    sampleSize: IntSize,
-    groupCompositeSize: IntSize? = null,
-    blurRadiusPx: Float,
-    depth: Float,
-    allowNativeWideBlur: Boolean,
+internal fun GlassRenderParams.buildLayerPlan(
+    groupCompositeSize: IntSize?,
     refractionDetailActive: Boolean,
     rimActive: Boolean,
-    interactionPatchSize: IntSize = sampleSize,
-    interactionOpticsActive: Boolean,
-    interactionLightingActive: Boolean,
-    layerBlurSize: IntSize? = null,
+    interactionPatchSize: IntSize,
+    interactionTopology: GlassInteractionTopology,
+    layerBlur: GlassLayerBlur?,
 ): GlassRetainedLayerPlan {
+    val sampleSize = coordinates.sampleSize.roundToIntSize()
+    if (isBackdrop) {
+        return buildGlassBackdropLayerPlan(
+            sampleSize = sampleSize,
+            rimActive = rimActive,
+            interactionPatchSize = interactionPatchSize,
+            interactionLightingActive = interactionTopology.hasLighting
+        )
+    }
     val interactionLayersActive =
         interactionPatchSize.width > 0 && interactionPatchSize.height > 0
     if (supportsFusedGlassRenderEffect) {
         return buildGlassFusedLayerPlan(
             sampleSize = sampleSize,
-            layerBlurSize = layerBlurSize,
+            layerBlur = layerBlur,
             rimActive = rimActive,
             interactionPatchSize = interactionPatchSize,
-            interactionLightingActive = interactionLayersActive && interactionLightingActive,
+            interactionLightingActive = interactionLayersActive && interactionTopology.hasLighting,
             groupCompositeSize = groupCompositeSize,
         )
     }
     val blurActive = depth > 0f && blurRadiusPx > 0f
-    val nativeBlurActive = blurActive && allowNativeWideBlur &&
+    val nativeBlurActive = blurActive && progressive == null &&
         effectiveSemanticBlurRadiusPx(blurRadiusPx) >
         SemanticBlurPlan.NATIVE_BLUR_RADIUS_THRESHOLD_PX
     return buildGlassRetainedLayerPlan(
@@ -989,13 +1005,13 @@ internal fun buildGlassLayerPlan(
         refractionDetailActive = refractionDetailActive,
         rimActive = rimActive,
         interactionPatchSize = interactionPatchSize,
-        interactionOpticsActive = interactionLayersActive && interactionOpticsActive,
-        interactionLightingActive = interactionLayersActive && interactionLightingActive,
+        interactionOpticsActive = interactionLayersActive && interactionTopology.hasOptics,
+        interactionLightingActive = interactionLayersActive && interactionTopology.hasLighting,
         groupCompositeSize = groupCompositeSize,
     )
 }
 
-internal fun buildGlassBackdropLayerPlan(
+private fun buildGlassBackdropLayerPlan(
     sampleSize: IntSize,
     rimActive: Boolean,
     interactionPatchSize: IntSize,
@@ -1087,7 +1103,7 @@ private fun buildGlassRetainedLayerPlan(
 
 private fun buildGlassFusedLayerPlan(
     sampleSize: IntSize,
-    layerBlurSize: IntSize?,
+    layerBlur: GlassLayerBlur?,
     rimActive: Boolean,
     interactionPatchSize: IntSize = IntSize.Zero,
     interactionLightingActive: Boolean = false,
@@ -1095,13 +1111,11 @@ private fun buildGlassFusedLayerPlan(
 ): GlassRetainedLayerPlan = GlassRetainedLayerPlan(
     buildList {
         add(GlassRetainedLayer(GlassRetainedLayerKind.Source, sampleSize))
-        // The reduced copy's blur renders offscreen; its sharp share draws the source directly.
-        if (layerBlurSize !=
-            null
-        ) {
-            add(GlassRetainedLayer(GlassRetainedLayerKind.Blurred, layerBlurSize))
+        if (layerBlur is GlassLayerBlur.Separate) {
+            add(GlassRetainedLayer(GlassRetainedLayerKind.Blurred, layerBlur.size))
         }
-        add(GlassRetainedLayer(GlassRetainedLayerKind.Optical, sampleSize))
+        val opticalSize = (layerBlur as? GlassLayerBlur.Compact)?.size ?: sampleSize
+        add(GlassRetainedLayer(GlassRetainedLayerKind.Optical, opticalSize))
         if (rimActive) add(GlassRetainedLayer(GlassRetainedLayerKind.Rim, sampleSize))
         if (interactionLightingActive) {
             add(
@@ -1120,6 +1134,7 @@ internal data class GlassPreparedRender(
     val interactionTopology: GlassInteractionTopology,
     val interactionPatchSize: IntSize,
     val plan: GlassRetainedLayerPlan,
+    val layerBlur: GlassLayerBlur?,
     val alpha: Float,
     val groupCompositeSize: IntSize?,
     val blurKey: GlassBlurEffectKey?,
@@ -1129,36 +1144,20 @@ internal data class GlassPreparedRender(
 ) {
     val cornerShader: GlassCornerShader =
         glassCornerShader(params.cornerRadii, params.coordinates.materialSize, params.mergedField)
-
-    /** See [resolveLayerBlurFactor]; Sources only, as a backdrop input is not the layer's content. */
-    val layerBlurFactor: Float = resolveLayerBlurFactor()
 }
 
-/** The reduced layer a fused layer blur retains, or null when the render chains the platform blur. */
-internal fun GlassRenderParams.layerBlurSize(
-    blurPlan: SemanticBlurPlan?,
-    refractionDetailActive: Boolean
-): IntSize? {
-    if (!supportsFusedGlassRenderEffect) return null
-    val factor = resolveLayerBlurFactor(blurPlan, refractionDetailActive)
-    return if (factor >
-        0f
-    ) {
-        coordinates.sampleSize.roundToIntSize().reducedForLayerBlur(factor)
-    } else {
-        null
-    }
-}
-
-internal fun resolveGlassGroupCompositeSize(
+internal fun GlassRenderParams.resolveGroupCompositeSize(
     outputSize: IntSize,
     alpha: Float,
-    interactionLayersActive: Boolean,
+    interactionPatchSize: IntSize,
     interactionTopology: GlassInteractionTopology,
-): IntSize? = outputSize.takeIf {
-    val separateOptics = !supportsFusedGlassRenderEffect && interactionLayersActive &&
-        interactionTopology.hasOptics
-    requiresGlassGroupAlpha(alpha) || separateOptics
+): IntSize? {
+    if (isBackdrop) {
+        return null
+    }
+    val separateOptics = !supportsFusedGlassRenderEffect && interactionTopology.hasOptics &&
+        interactionPatchSize.width > 0 && interactionPatchSize.height > 0
+    return outputSize.takeIf { requiresGlassGroupAlpha(alpha) || separateOptics }
 }
 
 internal fun buildGlassPreparedRender(
@@ -1182,13 +1181,15 @@ internal fun buildGlassPreparedRender(
     } else {
         interactionUniforms
     }
-    val interactionPatchSize =
-        resolveGlassInteractionPatchSize(params, interactionRadiusFraction, topology)
-    val interactionLayersActive = interactionPatchSize.width > 0 && interactionPatchSize.height > 0
-    val groupCompositeSize = resolveGlassGroupCompositeSize(
+    val interactionPatchSize = resolveGlassInteractionPatchSize(
+        params = params,
+        radiusFraction = interactionRadiusFraction,
+        topology = topology
+    )
+    val groupCompositeSize = params.resolveGroupCompositeSize(
         outputSize = outputSize,
         alpha = alpha,
-        interactionLayersActive = interactionLayersActive,
+        interactionPatchSize = interactionPatchSize,
         interactionTopology = topology,
     )
     val blurKey = if (params.depth > 0f && params.blurRadiusPx > 0f) {
@@ -1200,61 +1201,57 @@ internal fun buildGlassPreparedRender(
     } else {
         null
     }
-    val opticalKey = if (previous != null && previous.params.hasSameOpticalEffectInputs(params)) {
-        previous.opticalKey
-    } else {
-        params.opticalEffectKey()
-    }
-    val refractionDetailKey = if (
-        previous != null && previous.params.hasSameRefractionDetailEffectInputs(params)
+    val refractionDetailKey = if (previous != null &&
+        previous.params.hasSameRefractionDetailEffectInputs(params)
     ) {
         previous.refractionDetailKey
     } else {
         params.activeRefractionDetailEffectKey(params.refractionDetailIntensity)
     }
-    val rimKey = if (previous != null && previous.params.hasSameRimEffectInputs(params)) {
-        previous.rimKey
-    } else {
-        params.rimEffectKey().takeIf {
-            hasGlassRim(
-                params.specularIntensity,
-                params.edgeShadow,
-                params.rimHighlight,
-                params.edgeOutline
-            )
-        }
+    val rimKey = when {
+        previous != null && previous.params.hasSameRimEffectInputs(params) -> previous.rimKey
+        params.hasRim -> params.rimEffectKey()
+        else -> null
     }
-    val layerBlurSize = params.layerBlurSize(
-        blurKey?.plan,
-        refractionDetailActive =
-            refractionDetailKey != null
-    )
-    val plan = if (
-        previous != null && previous.hasSameRetainedLayerPlanInputs(
-            params = params,
+    val layerBlur = if (previous?.params === params && previous.interactionTopology == topology) {
+        previous.layerBlur
+    } else {
+        params.resolveLayerBlur(
+            refractionDetailActive = refractionDetailKey != null,
             interactionTopology = topology,
-            interactionPatchSize = interactionPatchSize,
-            blurKey = blurKey,
-            refractionDetailKey = refractionDetailKey,
-            rimKey = rimKey,
-            groupCompositeSize = groupCompositeSize,
-            layerBlurSize = layerBlurSize,
+            preparedBlurPlan = blurKey?.plan
         )
+    }
+    val opticalCoordinates =
+        (layerBlur as? GlassLayerBlur.Compact)?.coordinates ?: params.coordinates
+    val opticalKey = if (previous != null &&
+        previous.opticalKey.coordinates == opticalCoordinates &&
+        previous.params.hasSameOpticalEffectInputs(params)
     ) {
+        previous.opticalKey
+    } else {
+        params.opticalEffectKey(opticalCoordinates)
+    }
+    val reusePlan = previous != null && previous.hasSameRetainedLayerPlanInputs(
+        params = params,
+        interactionTopology = topology,
+        interactionPatchSize = interactionPatchSize,
+        blurKey = blurKey,
+        refractionDetailKey = refractionDetailKey,
+        rimKey = rimKey,
+        groupCompositeSize = groupCompositeSize,
+        layerBlur = layerBlur
+    )
+    val plan = if (reusePlan) {
         previous.plan
     } else {
-        buildGlassLayerPlan(
-            sampleSize = params.coordinates.sampleSize.roundToIntSize(),
+        params.buildLayerPlan(
             groupCompositeSize = groupCompositeSize,
-            blurRadiusPx = params.blurRadiusPx,
-            depth = params.depth,
-            allowNativeWideBlur = params.progressive == null,
             refractionDetailActive = refractionDetailKey != null,
             rimActive = rimKey != null,
             interactionPatchSize = interactionPatchSize,
-            interactionOpticsActive = topology.hasOptics,
-            interactionLightingActive = topology.hasLighting,
-            layerBlurSize = layerBlurSize,
+            interactionTopology = topology,
+            layerBlur = layerBlur,
         )
     }
 
@@ -1264,6 +1261,7 @@ internal fun buildGlassPreparedRender(
         interactionTopology = topology,
         interactionPatchSize = interactionPatchSize,
         plan = plan,
+        layerBlur = layerBlur,
         alpha = alpha,
         groupCompositeSize = groupCompositeSize,
         blurKey = blurKey,
@@ -1310,8 +1308,7 @@ private fun GlassRenderParams.hasSameBlurEffectInputs(other: GlassRenderParams):
         layerBlurSigmaPx == other.layerBlurSigmaPx
 
 private fun GlassRenderParams.hasSameOpticalEffectInputs(other: GlassRenderParams): Boolean =
-    coordinates == other.coordinates &&
-        refractionStrength == other.refractionStrength &&
+    refractionStrength == other.refractionStrength &&
         refractionFoldStrength == other.refractionFoldStrength &&
         ambientResponse == other.ambientResponse &&
         tint == other.tint &&
@@ -1369,13 +1366,11 @@ private fun GlassPreparedRender.hasSameRetainedLayerPlanInputs(
     refractionDetailKey: GlassRefractionDetailEffectKey?,
     rimKey: GlassRimEffectKey?,
     groupCompositeSize: IntSize?,
-    layerBlurSize: IntSize?,
+    layerBlur: GlassLayerBlur?,
 ): Boolean =
-    this.params.coordinates.sampleSize == params.coordinates.sampleSize &&
-        this.params.layerBlurSize(
-            this.blurKey?.plan,
-            this.refractionDetailKey != null
-        ) == layerBlurSize &&
+    this.params.isBackdrop == params.isBackdrop &&
+        this.params.coordinates.sampleSize == params.coordinates.sampleSize &&
+        this.layerBlur == layerBlur &&
         this.blurKey?.plan?.usesNativeWideBlur == blurKey?.plan?.usesNativeWideBlur &&
         (this.blurKey != null && this.params.depth < 1f) ==
         (blurKey != null && params.depth < 1f) &&

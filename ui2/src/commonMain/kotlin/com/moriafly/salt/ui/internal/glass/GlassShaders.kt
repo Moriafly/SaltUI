@@ -346,42 +346,46 @@ internal object GlassShaders {
 
     fun buildBlur(
         horizontal: Boolean,
-        progressive: Boolean = false,
-        clampToMaterial: Boolean = false
+        program: GlassBlurProgram,
+        clampToMaterial: Boolean
     ): String {
+        val progressive = program == GlassBlurProgram.Progressive
+        val blurScale = if (progressive) {
+            val maskPosition = "max(coord - materialOrigin, vec2(0.0)) * maskCoordinateScale"
+            "clamp(mask.eval($maskPosition).a, 0.0, 1.0)"
+        } else {
+            "1.0"
+        }
         val samples = buildString {
-            repeat(SemanticBlurKernel.MAX_TAP_PAIRS) { index ->
+            repeat(program.tapPairs) { index ->
+                val offsetIndex = 2 * index + 1
+                val offset = "kernel[$offsetIndex]"
+                val weight = "kernel[${offsetIndex + 1}]"
                 val direction = if (horizontal) {
-                    "vec2(offset$index * blurScale, 0.0)"
+                    "vec2($offset * blurScale, 0.0)"
                 } else {
-                    "vec2(0.0, offset$index * blurScale)"
+                    "vec2(0.0, $offset * blurScale)"
                 }
-                appendLine("if (weight$index > 0.0) {")
+                appendLine("if ($weight > 0.0) {")
                 appendLine("  vec2 direction$index = $direction;")
                 appendLine(
-                    "  result += weight$index * content.eval(clampSample(coord - direction$index));"
+                    "  result += $weight * content.eval(clampSample(coord - direction$index));"
                 )
                 appendLine(
-                    "  result += weight$index * content.eval(clampSample(coord + direction$index));"
+                    "  result += $weight * content.eval(clampSample(coord + direction$index));"
                 )
                 appendLine("}")
-            }
-        }
-        val tapUniforms = buildString {
-            repeat(SemanticBlurKernel.MAX_TAP_PAIRS) { index ->
-                appendLine("uniform float offset$index;")
-                appendLine("uniform float weight$index;")
             }
         }
         return """
       uniform shader content;
       ${if (progressive) "uniform shader mask;" else ""}
       uniform float2 sampleSize;
-      uniform float2 materialOrigin;
+      ${if (progressive || clampToMaterial) "uniform float2 materialOrigin;" else ""}
       ${if (progressive) "uniform float maskCoordinateScale;" else ""}
-      uniform float centerWeight;
-      uniform float sourceIsOpaque;${if (clampToMaterial) "\n      uniform float2 materialSize;" else ""}
-      $tapUniforms
+      uniform float kernel[${program.kernelSize}];
+      uniform float sourceIsOpaque;
+      ${if (clampToMaterial) "uniform float2 materialSize;" else ""}
 
       vec2 clampSample(vec2 coord) {
         return ${clampSampleExpression(
@@ -390,9 +394,9 @@ internal object GlassShaders {
       }
 
       vec4 main(vec2 coord) {
-        float blurScale = ${if (progressive) "clamp(mask.eval(max(coord - materialOrigin, vec2(0.0)) * maskCoordinateScale).a, 0.0, 1.0)" else "1.0"};
+        float blurScale = $blurScale;
         ${if (progressive) "if (blurScale <= 0.0001) { return content.eval(clampSample(coord)); }" else ""}
-        vec4 result = content.eval(clampSample(coord)) * centerWeight;
+        vec4 result = content.eval(clampSample(coord)) * kernel[0];
         $samples
         // Runtime image filters can crop the child to the requested output, even with padded
         // captures. For an opaque source, lost alpha identifies unavailable taps. Normalize
