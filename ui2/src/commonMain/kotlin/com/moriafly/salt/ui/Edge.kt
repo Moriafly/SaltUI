@@ -21,12 +21,20 @@ package com.moriafly.salt.ui
 
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.CacheDrawScope
+import androidx.compose.ui.draw.DrawResult
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+
+internal expect fun CacheDrawScope.platformVerticalEdgeMask(
+    brush: Brush,
+    topPx: Float,
+    bottomPx: Float
+): DrawResult?
 
 /**
  * Fades the content to transparent at its top and bottom edges.
@@ -56,8 +64,10 @@ fun Modifier.verticalEdge(
     top: Dp = 0.dp,
     bottom: Dp = 0.dp
 ): Modifier = drawWithCache {
-    val topEdgeOffset = top.toPx() / size.height
-    val bottomEdgeOffset = 1f - bottom.toPx() / size.height
+    val topPx = top.toPx()
+    val bottomPx = bottom.toPx()
+    val topEdgeOffset = topPx / size.height
+    val bottomEdgeOffset = 1f - bottomPx / size.height
 
     val brush = Brush.verticalGradient(
         0f to Color.Transparent,
@@ -66,13 +76,9 @@ fun Modifier.verticalEdge(
         1f to Color.Transparent
     )
 
-    onDrawWithContent {
+    platformVerticalEdgeMask(brush, topPx, bottomPx) ?: onDrawWithContent {
         drawContent()
-
-        drawRect(
-            brush = brush,
-            blendMode = BlendMode.DstIn
-        )
+        drawRect(brush, blendMode = BlendMode.DstIn)
     }
 }
 
