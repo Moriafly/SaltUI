@@ -283,10 +283,39 @@ internal fun Modifier.linuxClientShadow(
     val cornerRadiusPx = LinuxClientShadow.cornerRadius.toPx()
     val contentRadiusPx = cornerRadiusPx.coerceAtMost(minOf(size.width, size.height) / 2)
     val contentBounds = Rect(Offset.Zero, size)
-    val cornerCutout = Path().apply {
+    val cornerRadius = CornerRadius(contentRadiusPx)
+
+    fun cutout(bounds: Rect, top: CornerRadius, bottom: CornerRadius) = Path().apply {
         fillType = PathFillType.EvenOdd
-        addRect(contentBounds)
-        addRoundRect(RoundRect(contentBounds, CornerRadius(contentRadiusPx)))
+        addRect(bounds)
+        addRoundRect(
+            RoundRect(
+                rect = bounds,
+                topLeft = top,
+                topRight = top,
+                bottomRight = bottom,
+                bottomLeft = bottom
+            )
+        )
+    }
+
+    // Only the corners need the DstOut mask. Keep the original corner coordinates while
+    // limiting the GPU work to two horizontal bands. Skia can change its edge coverage
+    // for small paths or fractional bounds, so keep the full mask outside the tested range.
+    val bandHeight = contentRadiusPx * 2f
+    val useBands = size.width > 1024f &&
+        size.height > bandHeight * 2f &&
+        bandHeight in 12f..64f &&
+        bandHeight == floor(bandHeight)
+    val cornerCutouts = if (useBands) {
+        val topBand = contentBounds.copy(bottom = bandHeight)
+        val bottomBand = contentBounds.copy(top = size.height - bandHeight)
+        arrayOf(
+            cutout(topBand, cornerRadius, CornerRadius.Zero),
+            cutout(bottomBand, CornerRadius.Zero, cornerRadius)
+        )
+    } else {
+        arrayOf(cutout(contentBounds, cornerRadius, cornerRadius))
     }
     val offsetYPx = LinuxClientShadow.shadowOffsetY.toPx()
     val maxGrowPx = (LinuxClientShadow.margin - 2.dp).toPx().coerceAtLeast(1f)
@@ -337,7 +366,9 @@ internal fun Modifier.linuxClientShadow(
     onDrawWithContent {
         clipRect {
             this@onDrawWithContent.drawContent()
-            drawPath(cornerCutout, shadowBaseColor, blendMode = BlendMode.DstOut)
+            for (cornerCutout in cornerCutouts) {
+                drawPath(cornerCutout, shadowBaseColor, blendMode = BlendMode.DstOut)
+            }
         }
 
         for (bounds in shadowDrawBounds) {
