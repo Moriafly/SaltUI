@@ -63,17 +63,8 @@ internal class RuntimeShaderGlassDelegate(
     private val mergedFieldScratch = MergedFieldUniformScratch()
     private var blurKey: GlassBlurEffectKey? = null
     private var blurEffects: GlassBlurRenderEffects? = null
-    internal var blurHorizontalShader: MutableRuntimeShaderRenderEffect? = null
-        private set
-    internal var blurVerticalShader: MutableRuntimeShaderRenderEffect? = null
-        private set
-    internal var progressiveBlurHorizontalShader: MutableRuntimeShaderRenderEffect? = null
-        private set
-    internal var progressiveBlurVerticalShader: MutableRuntimeShaderRenderEffect? = null
-
-    /** Whether the cached blur shaders above clamp their taps to the material (#1775). */
-    private var blurShadersClampToMaterial = false
-        private set
+    private var blurShaders: GlassBlurShaders? = null
+    private var progressiveBlurShaders: GlassBlurShaders? = null
     private var opticalKey: GlassOpticalEffectKey? = null
     internal var opticalShader: MutableRuntimeShaderRenderEffect? = null
         private set
@@ -106,7 +97,7 @@ internal class RuntimeShaderGlassDelegate(
         private set
     internal var fusedInputKey: GlassDepthInputKey? = null
         private set
-    private var fusedDepthInputShaders: FusedDepthInputShaders? = null
+    private var fusedBlurEffect: PlatformRenderEffect? = null
     private var fusedEffect: PlatformRenderEffect? = null
     internal val interactionOptical = interactionSlot<GlassOpticalEffectKey> {
         GLASS_INTERACTION_OPTICAL_EFFECT[stageShadersCornerShader, stageShadersCoverageOutset]
@@ -1125,12 +1116,11 @@ internal class RuntimeShaderGlassDelegate(
         rimKey = null
         rimEffect = null
         fusedEffectKey = null
+        fusedBlurEffect = null
         fusedEffect = null
         if (releaseShaderHandles) {
-            blurHorizontalShader = null
-            blurVerticalShader = null
-            progressiveBlurHorizontalShader = null
-            progressiveBlurVerticalShader = null
+            blurShaders = null
+            progressiveBlurShaders = null
             opticalShader = null
             refractionDetailShader = null
             refractionDetailCoverageShader = null
@@ -1141,7 +1131,6 @@ internal class RuntimeShaderGlassDelegate(
             mergedBackgroundShaderProviderInitialized = false
             fusedShader = null
             fusedInputKey = null
-            fusedDepthInputShaders = null
             interactionOptical.releaseShader()
             interactionDetail.releaseShader()
             interactionDetailCoverage.releaseShader()
@@ -2111,130 +2100,7 @@ internal class RuntimeShaderGlassDelegate(
                 backdropBackground = backdropBackground,
                 backdropMergedBackground = backdropMergedBackground,
             )
-            fusedEffect = nextFusedEffectKey.let { key ->
-                val nextInputKey = key.depthInputKey(
-                    interactionOptics = render.interactionTopology.hasOptics,
-                    cornerShader = stageShadersCornerShader
-                )
-                val previousInputKey = fusedInputKey
-                val inputChanged = previousInputKey != nextInputKey
-                val topologyChanged = previousInputKey == null ||
-                    previousInputKey.interactionOptics != nextInputKey.interactionOptics ||
-                    previousInputKey.sharpDetail != nextInputKey.sharpDetail ||
-                    previousInputKey.merged != nextInputKey.merged ||
-                    previousInputKey.cornerShader != nextInputKey.cornerShader ||
-                    previousInputKey.coverageOutset != nextInputKey.coverageOutset ||
-                    previousInputKey.circularOptics != nextInputKey.circularOptics
-                // The sharp, background-composited window pixels. The optical chain consumes it through the
-                // depth input and the detail shader directly, so both see the same pixels.
-                val backdropInput = if (inputChanged) {
-                    val sampleSize = key.optical.coordinates.sampleSize
-                    val backdropBackgroundShader = key.backdropMergedBackground?.let { field ->
-                        mergedBackgroundShader(key.optical.coordinates.materialOrigin, field)
-                    } ?: key.backdropBackground?.let { color ->
-                        (
-                            Brush.linearGradient(
-                                listOf(color, color)
-                            ) as ShaderBrush
-                        ).createShader(sampleSize)
-                    }
-                    backdropBackgroundShader?.let(::createGlassBackdropInputRenderEffect)
-                } else {
-                    null
-                }
-                val nextInput = if (inputChanged) {
-                    updateFusedDepthInputRenderEffect(
-                        blur = key.blur,
-                        depth = key.depth,
-                        sampleSize = key.optical.coordinates.sampleSize,
-                        input = backdropInput,
-                    )
-                } else {
-                    null
-                }
-                val recreatedShader = fusedShader == null || topologyChanged
-                if (recreatedShader) {
-                    fusedShader = traceCreateRenderEffect {
-                        createFusedGlassRenderEffect(
-                            input = nextInput,
-                            interactionOptics = nextInputKey.interactionOptics,
-                            sharpDetail = nextInputKey.sharpDetail,
-                            merged = nextInputKey.merged,
-                            cornerShader = nextInputKey.cornerShader,
-                            coverageOutset = nextInputKey.coverageOutset,
-                            circularOptics = nextInputKey.circularOptics,
-                        )
-                    }
-                    refractionDetailShader = null
-                }
-                val shader = checkNotNull(fusedShader)
-                val updateUniforms: RuntimeShaderUniformProvider.() -> Unit = {
-                    setOpticalUniforms(key.optical, mergedFieldScratch)
-                    key.detail?.let { setRefractionDetailUniforms(it, mergedFieldScratch) }
-                    key.interaction?.let { setFusedInteractionOpticalUniforms(it) }
-                    if (nextInputKey.circularOptics) {
-                        setCircularOpticsUniforms(
-                            key.optical.cornerRadii,
-                            key.optical.mergedField,
-                            mergedFieldScratch
-                        )
-                    }
-                }
-                val optical = if (inputChanged && !recreatedShader) {
-                    shader.updateInputs(
-                        inputs = arrayOf(nextInput),
-                        uniforms = updateUniforms,
-                    )
-                } else {
-                    shader.updateUniforms(updateUniforms)
-                }
-                fusedInputKey = nextInputKey
-                val detailKey = key.detail ?: return@let optical
-                // A new detail shader needs `backdropInput` here: it is only created when the fused shader
-                // is recreated, the merge or sharp-detail topology changes, or retained shaders were
-                // released, and each of those either clears `fusedInputKey` or changes one of its topology
-                // fields, so `inputChanged` is true.
-                val existingDetailShader = refractionDetailShader
-                val detailShader = existingDetailShader ?: traceCreateRenderEffect {
-                    createRefractionDetailRenderEffect(
-                        interactive = nextInputKey.interactionOptics,
-                        coverageOnly = false,
-                        merged = nextInputKey.merged,
-                        cornerShader = nextInputKey.cornerShader,
-                        coverageOutset = nextInputKey.coverageOutset,
-                        input = backdropInput,
-                        circularOptics = nextInputKey.circularOptics,
-                    )
-                }.also {
-                    refractionDetailShader = it
-                }
-                val updateDetailUniforms: RuntimeShaderUniformProvider.() -> Unit = {
-                    setRefractionDetailUniforms(detailKey, mergedFieldScratch)
-                    key.interaction?.let(::setInteractionDetailUniforms)
-                    if (nextInputKey.circularOptics) {
-                        setCircularOpticsUniforms(
-                            detailKey.cornerRadii,
-                            detailKey.mergedField,
-                            mergedFieldScratch
-                        )
-                    }
-                }
-                val detail = if (existingDetailShader != null && inputChanged) {
-                    detailShader.updateInputs(
-                        inputs = arrayOf(backdropInput),
-                        uniforms = updateDetailUniforms
-                    )
-                } else {
-                    detailShader.updateUniforms(updateDetailUniforms)
-                }
-                wrapRuntimeShaderConstruction {
-                    createBlendRenderEffect(
-                        blendMode = BlendMode.Plus,
-                        background = optical,
-                        foreground = detail,
-                    )
-                }
-            }
+            fusedEffect = updateFusedEffect(nextFusedEffectKey)
             fusedEffectKey = nextFusedEffectKey
         }
         val currentFusedEffect = checkNotNull(fusedEffect)
@@ -2244,6 +2110,126 @@ internal class RuntimeShaderGlassDelegate(
             refractionDetail = null,
             rim = rimEffect,
         )
+    }
+
+    private fun updateFusedEffect(key: GlassFusedEffectKey): PlatformRenderEffect {
+        val inputKey = key.depthInputKey(stageShadersCornerShader)
+        val previousInput = fusedInputKey
+        val recreateShader = fusedShader == null || previousInput == null ||
+            !previousInput.hasSameShaderVariant(inputKey)
+        val inputChanged = recreateShader || previousInput != inputKey
+        val backdropChanged = previousInput == null || !previousInput.hasSameBackdrop(inputKey)
+
+        // The optical pass mixes the sharp backdrop with its blur. Detail always samples it sharp.
+        val backdropInput = if (inputChanged) createBackdropInput(key) else null
+        val depthInput = if (inputChanged) {
+            updateFusedDepthInputRenderEffect(
+                inputKey = inputKey,
+                backdropInput = backdropInput,
+                backdropChanged = backdropChanged
+            )
+        } else {
+            null
+        }
+        if (recreateShader) {
+            fusedShader = traceCreateRenderEffect {
+                createFusedGlassRenderEffect(
+                    input = depthInput,
+                    interactionOptics = inputKey.interactionOptics,
+                    sharpDetail = inputKey.sharpDetail,
+                    merged = inputKey.merged,
+                    cornerShader = inputKey.cornerShader,
+                    coverageOutset = inputKey.coverageOutset,
+                    circularOptics = inputKey.circularOptics
+                )
+            }
+            refractionDetailShader = null
+            refractionDetailEffect = null
+        }
+        val shader = checkNotNull(fusedShader)
+        val uniforms: RuntimeShaderUniformProvider.() -> Unit = {
+            setOpticalUniforms(key.optical, mergedFieldScratch)
+            // The optical pass already set the shared geometry, refraction and field.
+            key.detail?.let { setDetailEnvelopeUniforms(it) }
+            key.interaction?.let { setFusedInteractionOpticalUniforms(it) }
+            if (inputKey.circularOptics) {
+                setCircularOpticsUniforms(
+                    key.optical.cornerRadii,
+                    key.optical.mergedField,
+                    mergedFieldScratch
+                )
+            }
+        }
+        val optical = if (inputChanged && !recreateShader) {
+            shader.updateInputs(inputs = arrayOf(depthInput), uniforms = uniforms)
+        } else {
+            shader.updateUniforms(uniforms)
+        }
+        fusedInputKey = inputKey
+        val detail = fusedRefractionDetail(
+            key = key,
+            inputKey = inputKey,
+            backdropInput = backdropInput,
+            backdropChanged = backdropChanged
+        ) ?: return optical
+        return wrapRuntimeShaderConstruction {
+            createBlendRenderEffect(
+                blendMode = BlendMode.Plus,
+                background = optical,
+                foreground = detail
+            )
+        }
+    }
+
+    private fun fusedRefractionDetail(
+        key: GlassFusedEffectKey,
+        inputKey: GlassDepthInputKey,
+        backdropInput: PlatformRenderEffect?,
+        backdropChanged: Boolean
+    ): PlatformRenderEffect? {
+        val detailKey = key.detail ?: return null
+        val previous = fusedEffectKey
+        val cached = refractionDetailEffect
+        val existingShader = refractionDetailShader
+        // A variant change clears the cached effect. Blur, depth and grading do not affect it.
+        if (!backdropChanged && cached != null && previous?.detail == detailKey &&
+            previous.interaction == key.interaction
+        ) {
+            return cached
+        }
+
+        val shader = existingShader ?: traceCreateRenderEffect {
+            createRefractionDetailRenderEffect(
+                interactive = inputKey.interactionOptics,
+                coverageOnly = false,
+                merged = inputKey.merged,
+                cornerShader = inputKey.cornerShader,
+                coverageOutset = inputKey.coverageOutset,
+                input = backdropInput,
+                circularOptics = inputKey.circularOptics
+            )
+        }.also { refractionDetailShader = it }
+        val uniforms: RuntimeShaderUniformProvider.() -> Unit = {
+            setRefractionDetailUniforms(detailKey, mergedFieldScratch)
+            key.interaction?.let(::setInteractionDetailUniforms)
+            if (inputKey.circularOptics) {
+                setCircularOpticsUniforms(
+                    detailKey.cornerRadii,
+                    detailKey.mergedField,
+                    mergedFieldScratch
+                )
+            }
+        }
+        val detail = if (existingShader != null && backdropChanged) {
+            shader.updateInputs(
+                inputs = arrayOf(backdropInput),
+                uniforms = uniforms
+            )
+        } else {
+            shader.updateUniforms(uniforms)
+        }
+        refractionDetailEffect = detail
+        return detail
     }
 
     private fun updateRimEffect(nextRimKey: GlassRimEffectKey?) {
@@ -2263,73 +2249,62 @@ internal class RuntimeShaderGlassDelegate(
     }
 
     private fun updateFusedDepthInputRenderEffect(
-        blur: GlassBlurEffectKey?,
-        depth: Float,
-        sampleSize: Size,
-        input: PlatformRenderEffect?,
+        inputKey: GlassDepthInputKey,
+        backdropInput: PlatformRenderEffect?,
+        backdropChanged: Boolean
     ): PlatformRenderEffect? {
-        if (depth <= 0.0001f) return input
-        val plan = blur?.plan?.takeUnless { it.isIdentity } ?: return input
-        if (plan.usesNativeWideBlur) {
-            return createGlassDepthInputRenderEffect(
-                sharp = input,
-                blur = wrapRuntimeShaderConstruction {
-                    createBlurRenderEffect(
-                        radiusX = plan.effectiveRadiusPx,
-                        radiusY = plan.effectiveRadiusPx,
-                        tileMode = androidx.compose.ui.graphics.TileMode.Clamp,
-                        input = input,
-                    )
-                },
-                depth = depth,
+        val blur = inputKey.blur
+        if (inputKey.depth <= 0.0001f || blur == null || blur.plan.isIdentity) {
+            fusedBlurEffect = null
+            return backdropInput
+        }
+
+        // Depth mixes the sharp and blurred inputs. The filter still samples the current frame.
+        val cached = fusedBlurEffect
+        val blurred = when {
+            !backdropChanged && cached != null && fusedInputKey?.blur == blur -> cached
+
+            blur.plan.usesNativeWideBlur -> wrapRuntimeShaderConstruction {
+                createBlurRenderEffect(
+                    radiusX = blur.plan.effectiveRadiusPx,
+                    radiusY = blur.plan.effectiveRadiusPx,
+                    tileMode = TileMode.Clamp,
+                    input = backdropInput
+                )
+            }
+
+            else -> blurShadersFor(blur).updateInputs(
+                key = blur,
+                sampleSize = inputKey.sampleSize,
+                input = backdropInput
             )
         }
-        val progressive = blur.progressive != null
-        val clampToMaterial = blur.tapBounds != null
-        val shaders = fusedDepthInputShaders
-            ?.takeIf { it.progressive == progressive && it.clampToMaterial == clampToMaterial }
-            ?: FusedDepthInputShaders(
-                progressive = progressive,
-                clampToMaterial = clampToMaterial,
-                horizontal = traceCreateRenderEffect {
-                    createGlassBlurRenderEffectWithInput(
-                        horizontal = true,
-                        progressive = progressive,
-                        input = null,
-                        clampToMaterial = clampToMaterial,
-                    )
-                },
-                vertical = traceCreateRenderEffect {
-                    createGlassBlurRenderEffectWithInput(
-                        horizontal = false,
-                        progressive = progressive,
-                        input = null,
-                        clampToMaterial = clampToMaterial,
-                    )
-                },
-            ).also { fusedDepthInputShaders = it }
-        val progressiveMask = blur.progressive?.toShader(blur.maskSize)
-        val horizontal = shaders.horizontal.updateInputs(inputs = arrayOf(input)) {
-            setGlassBlurUniforms(blur, plan.horizontalKernel, sampleSize.width, sampleSize.height)
-            progressiveMask?.let { setChildShader("mask", it) }
-        }
-        val vertical = shaders.vertical.updateInputs(inputs = arrayOf(horizontal)) {
-            setGlassBlurUniforms(blur, plan.verticalKernel, sampleSize.width, sampleSize.height)
-            progressiveMask?.let { setChildShader("mask", it) }
-        }
+        fusedBlurEffect = blurred
         return createGlassDepthInputRenderEffect(
-            sharp = input,
-            blur = vertical,
-            depth = depth,
+            sharp = backdropInput,
+            blur = blurred,
+            depth = inputKey.depth
         )
     }
 
-    private fun createGlassBackdropInputRenderEffect(
-        backgroundShader: Shader
-    ): PlatformRenderEffect {
-        val background = createShaderRenderEffect(
-            backgroundShader,
-        )
+    private fun createBackdropInput(key: GlassFusedEffectKey): PlatformRenderEffect? {
+        val coordinates = key.optical.coordinates
+        val field = key.backdropMergedBackground
+        val color = key.backdropBackground
+        val backgroundShader = when {
+            field != null -> mergedBackgroundShader(
+                materialOrigin = coordinates.materialOrigin,
+                field = field
+            ) ?: return null
+
+            color != null -> {
+                val brush = Brush.linearGradient(listOf(color, color)) as ShaderBrush
+                brush.createShader(coordinates.sampleSize)
+            }
+
+            else -> return null
+        }
+        val background = createShaderRenderEffect(backgroundShader)
         return createBlendRenderEffect(
             blendMode = BlendMode.SrcOver,
             background = background,
@@ -2337,8 +2312,10 @@ internal class RuntimeShaderGlassDelegate(
         )
     }
 
-    private fun updateBlurRenderEffects(key: GlassBlurEffectKey): GlassBlurRenderEffects? {
-        if (key.plan.isIdentity) return null
+    internal fun updateBlurRenderEffects(key: GlassBlurEffectKey): GlassBlurRenderEffects? {
+        if (key.plan.isIdentity) {
+            return null
+        }
         if (key.plan.usesNativeWideBlur) {
             return GlassBlurRenderEffects(
                 key = key,
@@ -2347,7 +2324,7 @@ internal class RuntimeShaderGlassDelegate(
                         createBlurRenderEffect(
                             radiusX = key.plan.effectiveRadiusPx,
                             radiusY = key.plan.effectiveRadiusPx,
-                            tileMode = androidx.compose.ui.graphics.TileMode.Clamp,
+                            tileMode = TileMode.Clamp,
                         ),
                     )
                 },
@@ -2355,78 +2332,27 @@ internal class RuntimeShaderGlassDelegate(
                 vertical = null,
             )
         }
-        val progressive = key.progressive != null
-        val clampToMaterial = key.tapBounds != null
-        if (clampToMaterial != blurShadersClampToMaterial) {
-            blurHorizontalShader = null
-            blurVerticalShader = null
-            progressiveBlurHorizontalShader = null
-            progressiveBlurVerticalShader = null
-            blurShadersClampToMaterial = clampToMaterial
+        return blurShadersFor(key).updateUniforms(key)
+    }
+
+    private fun blurShadersFor(key: GlassBlurEffectKey): GlassBlurShaders {
+        // A fused pair retains its backdrop input. Keep only the current pair on that path.
+        val separateProgressive = !supportsFusedGlassRenderEffect && key.progressive != null
+        val cached = if (separateProgressive) progressiveBlurShaders else blurShaders
+        if (cached != null && cached.matches(key)) {
+            return cached
         }
-        val horizontalShader = if (progressive) {
-            progressiveBlurHorizontalShader ?: traceCreateRenderEffect {
-                createGlassBlurRenderEffectWithInput(
-                    horizontal = true,
-                    progressive = true,
-                    input = null,
-                    clampToMaterial = clampToMaterial,
-                )
-            }.also { progressiveBlurHorizontalShader = it }
-        } else {
-            blurHorizontalShader ?: traceCreateRenderEffect {
-                createGlassBlurRenderEffectWithInput(
-                    horizontal = true,
-                    progressive = false,
-                    input = null,
-                    clampToMaterial = clampToMaterial,
-                )
-            }.also { blurHorizontalShader = it }
-        }
-        val verticalShader = if (progressive) {
-            progressiveBlurVerticalShader ?: traceCreateRenderEffect {
-                createGlassBlurRenderEffectWithInput(
-                    horizontal = false,
-                    progressive = true,
-                    input = null,
-                    clampToMaterial = clampToMaterial,
-                )
-            }.also { progressiveBlurVerticalShader = it }
-        } else {
-            blurVerticalShader ?: traceCreateRenderEffect {
-                createGlassBlurRenderEffectWithInput(
-                    horizontal = false,
-                    progressive = false,
-                    input = null,
-                    clampToMaterial = clampToMaterial,
-                )
-            }.also { blurVerticalShader = it }
-        }
-        val progressiveMask = key.progressive?.toShader(key.maskSize)
-        val horizontal = horizontalShader.updateUniforms {
-            setGlassBlurUniforms(
-                key = key,
-                kernel = key.plan.horizontalKernel,
-                sampleWidth = key.plan.sampleSize.width.toFloat(),
-                sampleHeight = key.plan.sampleSize.height.toFloat(),
-            )
-            progressiveMask?.let { setChildShader("mask", it) }
-        }
-        val vertical = verticalShader.updateUniforms {
-            setGlassBlurUniforms(
-                key = key,
-                kernel = key.plan.verticalKernel,
-                sampleWidth = key.plan.sampleSize.width.toFloat(),
-                sampleHeight = key.plan.sampleSize.height.toFloat(),
-            )
-            progressiveMask?.let { setChildShader("mask", it) }
-        }
-        return GlassBlurRenderEffects(
+
+        val shaders = GlassBlurShaders(
             key = key,
-            native = null,
-            horizontal = horizontal,
-            vertical = vertical,
+            factory = ::traceCreateRenderEffect
         )
+        if (separateProgressive) {
+            progressiveBlurShaders = shaders
+        } else {
+            blurShaders = shaders
+        }
+        return shaders
     }
 
     private fun <K : Any> interactionSlot(effect: () -> PlatformRuntimeEffect) =
@@ -2511,31 +2437,38 @@ internal fun GlassFusedEffectKey.matches(
 internal data class GlassDepthInputKey(
     val blur: GlassBlurEffectKey?,
     val depth: Float,
-    val interactionOptics: Boolean = false,
-    val sharpDetail: Boolean = false,
-    val backdropBackground: Color? = null,
-    val backdropMergedBackground: GlassMergedField? = null,
-    /** The merged backdrop background samples the field relative to this origin. */
-    val backdropMergedOrigin: Offset? = null,
-    val merged: Boolean = false,
-    val cornerShader: GlassCornerShader = GlassCornerShader.Circular,
-    val coverageOutset: Boolean = false,
-    /** Continuous corners drawn by [GlassShaders.buildFusedWithCircularOptics]. */
-    val circularOptics: Boolean = false,
-)
+    val sampleSize: Size,
+    val interactionOptics: Boolean,
+    val sharpDetail: Boolean,
+    val backdropBackground: Color?,
+    val backdropMergedBackground: GlassMergedField?,
+    // The merged backdrop samples its field relative to this origin.
+    val backdropMergedOrigin: Offset?,
+    val merged: Boolean,
+    val cornerShader: GlassCornerShader,
+    val coverageOutset: Boolean,
+    val circularOptics: Boolean
+) {
+    fun hasSameBackdrop(other: GlassDepthInputKey): Boolean =
+        sampleSize == other.sampleSize &&
+            backdropBackground == other.backdropBackground &&
+            backdropMergedBackground == other.backdropMergedBackground &&
+            backdropMergedOrigin == other.backdropMergedOrigin
 
-internal fun GlassFusedEffectKey.depthInputKey(
-    interactionOptics: Boolean,
-    cornerShader: GlassCornerShader =
-        glassCornerShader(
-            optical.cornerRadii,
-            optical.coordinates.materialSize,
-            optical.mergedField
-        ),
-) = GlassDepthInputKey(
+    fun hasSameShaderVariant(other: GlassDepthInputKey): Boolean =
+        interactionOptics == other.interactionOptics &&
+            sharpDetail == other.sharpDetail &&
+            merged == other.merged &&
+            cornerShader == other.cornerShader &&
+            coverageOutset == other.coverageOutset &&
+            circularOptics == other.circularOptics
+}
+
+private fun GlassFusedEffectKey.depthInputKey(cornerShader: GlassCornerShader) = GlassDepthInputKey(
     blur = blur,
     depth = depth,
-    interactionOptics = interactionOptics,
+    sampleSize = optical.coordinates.sampleSize,
+    interactionOptics = interaction != null,
     sharpDetail = detail != null,
     backdropBackground = backdropBackground,
     backdropMergedBackground = backdropMergedBackground,
@@ -2544,13 +2477,6 @@ internal fun GlassFusedEffectKey.depthInputKey(
     cornerShader = cornerShader,
     coverageOutset = optical.coordinates.pixelAligned,
     circularOptics = optical.circularCornerOptics && cornerShader.isContinuous,
-)
-
-private class FusedDepthInputShaders(
-    val progressive: Boolean,
-    val clampToMaterial: Boolean,
-    val horizontal: MutableRuntimeShaderRenderEffect,
-    val vertical: MutableRuntimeShaderRenderEffect,
 )
 
 @OptIn(InternalHazeApi::class)
@@ -2606,20 +2532,6 @@ private fun fusedGlassRuntimeEffect(
     else -> GLASS_NO_DETAIL_FUSED_EFFECT
 }
 
-internal fun createGlassBlurRenderEffectWithInput(
-    horizontal: Boolean,
-    progressive: Boolean,
-    input: PlatformRenderEffect?,
-    clampToMaterial: Boolean = false,
-): MutableRuntimeShaderRenderEffect = createMutableRuntimeShaderRenderEffect(
-    effect = (if (progressive) GLASS_PROGRESSIVE_BLUR_EFFECT else GLASS_BLUR_EFFECT)[
-        horizontal,
-        clampToMaterial
-    ],
-    shaderNames = arrayOf("content"),
-    inputs = arrayOf(input),
-)
-
 internal expect val supportsFusedGlassRenderEffect: Boolean
 
 internal fun createRetainedGlassOpticalRenderEffect(
@@ -2668,42 +2580,6 @@ internal fun createRetainedGlassRimRenderEffect(
         shaderNames = arrayOf("content"),
         inputs = arrayOf(null),
     )
-
-private object BlurTapUniformNames {
-    val offsets: Array<out String> = Array(SemanticBlurKernel.MAX_TAP_PAIRS) { "offset$it" }
-    val weights: Array<out String> = Array(SemanticBlurKernel.MAX_TAP_PAIRS) { "weight$it" }
-}
-
-internal fun RuntimeShaderUniformProvider.setGlassBlurUniforms(
-    key: GlassBlurEffectKey,
-    kernel: SemanticBlurKernel,
-    sampleWidth: Float,
-    sampleHeight: Float,
-) {
-    setFloatUniform("sampleSize", sampleWidth, sampleHeight)
-    setFloatUniform("sourceIsOpaque", if (key.sourceIsOpaque) 1f else 0f)
-    val tapBounds = key.tapBounds
-    if (tapBounds != null) {
-        // A progressive key's mask origin is this material origin too.
-        setFloatUniform("materialOrigin", tapBounds.left, tapBounds.top)
-        setFloatUniform("materialSize", tapBounds.width, tapBounds.height)
-    } else {
-        setFloatUniform(
-            "materialOrigin",
-            key.maskOrigin.x,
-            key.maskOrigin.y,
-        )
-    }
-    if (key.progressive != null) {
-        setFloatUniform("maskCoordinateScale", key.maskCoordinateScale)
-    }
-    setFloatUniform("centerWeight", kernel.centerWeight)
-    repeat(SemanticBlurKernel.MAX_TAP_PAIRS) { index ->
-        val tap = kernel.taps.getOrNull(index)
-        setFloatUniform(BlurTapUniformNames.offsets[index], tap?.offsetPx ?: 0f)
-        setFloatUniform(BlurTapUniformNames.weights[index], tap?.weight ?: 0f)
-    }
-}
 
 /**
  * A shader family compiled lazily per variant: circular or continuous corners, and with or without
@@ -2793,27 +2669,6 @@ private fun fusedProgram(
             corners.isOverlapping
         )
     }
-
-/** A blur pass's variants, each compiled on first use; only pixel-aligned surfaces clamp taps to their material. */
-private class GlassBlurProgram(
-    private val progressive: Boolean
-) {
-    private val effects = arrayOfNulls<PlatformRuntimeEffect>(4)
-
-    operator fun get(horizontal: Boolean, clampToMaterial: Boolean): PlatformRuntimeEffect {
-        val index = (if (horizontal) 1 else 0) + (if (clampToMaterial) 2 else 0)
-        return effects[index] ?: createRuntimeEffect(
-            GlassShaders.buildBlur(
-                horizontal = horizontal,
-                progressive = progressive,
-                clampToMaterial = clampToMaterial
-            ),
-        ).also { effects[index] = it }
-    }
-}
-
-private val GLASS_BLUR_EFFECT = GlassBlurProgram(progressive = false)
-private val GLASS_PROGRESSIVE_BLUR_EFFECT = GlassBlurProgram(progressive = true)
 
 /** The circular radii [GlassShaders.buildFusedWithCircularOptics] and its detail program use for optics. */
 internal fun RuntimeShaderUniformProvider.setCircularOpticsUniforms(
@@ -3051,10 +2906,16 @@ internal fun RuntimeShaderUniformProvider.setRefractionDetailUniforms(
     setFloatUniform("edgeRefractionWidth", key.edgeRefractionWidthPx)
     setFloatUniform("refractionScale", key.refractionScalePx)
     setFloatUniform("surfaceProfile", key.surfaceProfile)
+    setDetailEnvelopeUniforms(key)
+    key.mergedField?.let { setMergedFieldUniforms(it, includeOptics = true, scratch = scratch) }
+}
+
+private fun RuntimeShaderUniformProvider.setDetailEnvelopeUniforms(
+    key: GlassRefractionDetailEffectKey
+) {
     setFloatUniform("detailWidth", key.detailWidthPx)
     setFloatUniform("detailIntensity", key.detailIntensity)
     setFloatUniform("detailVisibility", key.detailVisibility)
-    key.mergedField?.let { setMergedFieldUniforms(it, includeOptics = true, scratch = scratch) }
 }
 
 internal fun RuntimeShaderUniformProvider.setRimUniforms(
