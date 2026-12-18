@@ -39,11 +39,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isFinite
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Matrix
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.PathOperation
@@ -52,7 +50,6 @@ import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.withSave
-import androidx.compose.ui.graphics.withSaveLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.node.DrawModifierNode
@@ -76,6 +73,7 @@ import com.moriafly.salt.core.os.OS
 import com.moriafly.salt.ui.SaltTheme
 import com.moriafly.salt.ui.UnstableSaltUiApi
 import com.moriafly.salt.ui.internal.glass.GlassStyle
+import com.moriafly.salt.ui.internal.glass.isTranslationOnlyTransform
 import com.moriafly.salt.ui.internal.glass.saltGlass
 import com.moriafly.salt.ui.thenIf
 import dev.chrisbanes.haze.HazeInput
@@ -85,8 +83,6 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.hazeSource
 import kotlin.jvm.JvmSynthetic
-import kotlin.math.ceil
-import kotlin.math.floor
 
 /**
  * Appearance used by [glass].
@@ -359,11 +355,7 @@ class GlassSource internal constructor() {
         private val transform = Matrix()
         private val shapePath = Path()
         private val visiblePath = Path()
-        private val fadingCutouts = mutableListOf<FadingCutout>()
-        private val sourcePaint = Paint()
-        private val cutoutPaint = Paint().apply {
-            blendMode = BlendMode.DstOut
-        }
+        private val fadingCutouts = FadingGlassCutouts()
 
         override fun onPlaced(coordinates: LayoutCoordinates) {
             this.coordinates = coordinates
@@ -396,16 +388,10 @@ class GlassSource internal constructor() {
             val root = sourceCoordinates.findRootCoordinates()
             val canvas = drawContext.canvas
             canvas.withSave {
-                var fadingCount = 0
-                var fadingBounds = Rect.Zero
+                fadingCutouts.clear()
                 for (cutout in activeCutouts) {
-                    val fadingCutout = if (cutout.coverage < 1f) {
-                        fadingCutouts.getOrNull(fadingCount)
-                            ?: FadingCutout().also(fadingCutouts::add)
-                    } else {
-                        null
-                    }
-                    val path = fadingCutout?.path ?: shapePath
+                    val fading = cutout.coverage < 1f
+                    val path = if (fading) fadingCutouts.nextPath() else shapePath
                     val bounds = buildCutoutPath(
                         surface = cutout.surface,
                         sourceCoordinates = sourceCoordinates,
@@ -414,58 +400,34 @@ class GlassSource internal constructor() {
                         path = path
                     ) ?: continue
 
-                    if (fadingCutout == null) {
-                        canvas.clipPath(path, ClipOp.Difference)
-                        continue
-                    }
-
-                    fadingCutout.coverage = cutout.coverage
-                    fadingCount++
-                    fadingBounds = if (fadingBounds.isEmpty) {
-                        bounds
-                    } else {
-                        Rect(
-                            left = minOf(fadingBounds.left, bounds.left),
-                            top = minOf(fadingBounds.top, bounds.top),
-                            right = maxOf(fadingBounds.right, bounds.right),
-                            bottom = maxOf(fadingBounds.bottom, bounds.bottom)
+                    if (fading) {
+                        fadingCutouts.add(
+                            pathBounds = bounds,
+                            coverage = cutout.coverage
                         )
+                    } else {
+                        canvas.clipPath(path, ClipOp.Difference)
                     }
                 }
 
-                if (fadingBounds.isEmpty) {
+                // glassSource places a graphicsLayer immediately inside this node. Replaying
+                // that layer preserves the full Haze input and does not re-record its contents.
+                fadingCutouts.draw(
+                    canvas = canvas,
+                    canSplit = { sourceCoordinates.isPixelAlignedIn(root) }
+                ) {
                     drawContent()
-                } else {
-                    drawFadingCutouts(bounds = fadingBounds, count = fadingCount)
                 }
             }
         }
 
-        private fun ContentDrawScope.drawFadingCutouts(
-            bounds: Rect,
-            count: Int
-        ) {
-            val canvas = drawContext.canvas
-            // Align the two draws at integer bounds to keep the split clear of the cutout.
-            val layerBounds = Rect(
-                left = floor(bounds.left),
-                top = floor(bounds.top),
-                right = ceil(bounds.right),
-                bottom = ceil(bounds.bottom)
-            )
-            canvas.withSave {
-                canvas.clipRect(layerBounds, ClipOp.Difference)
-                drawContent()
-            }
-            canvas.withSaveLayer(layerBounds, sourcePaint) {
-                canvas.clipRect(layerBounds)
-                drawContent()
-                for (index in 0 until count) {
-                    val cutout = fadingCutouts[index]
-                    cutoutPaint.alpha = cutout.coverage
-                    canvas.drawPath(cutout.path, cutoutPaint)
-                }
-            }
+        // Additional clip edges must land on whole pixels in the root coordinate space.
+        private fun LayoutCoordinates.isPixelAlignedIn(root: LayoutCoordinates): Boolean {
+            transform.reset()
+            root.transformFrom(this, transform)
+            return transform.isTranslationOnlyTransform() &&
+                transform.values[Matrix.TranslateX] % 1f == 0f &&
+                transform.values[Matrix.TranslateY] % 1f == 0f
         }
 
         private fun buildCutoutPath(
@@ -565,11 +527,6 @@ class GlassSource internal constructor() {
             transform[3, 0] = origin.x
             transform[3, 1] = origin.y
             return true
-        }
-
-        private class FadingCutout {
-            val path = Path()
-            var coverage = 0f
         }
 
         private companion object {
