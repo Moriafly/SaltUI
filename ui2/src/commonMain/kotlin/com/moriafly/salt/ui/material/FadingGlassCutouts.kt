@@ -228,7 +228,10 @@ private class CutoutPartition(
 ) {
     private val byLeft = cutoutBounds.sortedBy { it.left }
     private val byTop = cutoutBounds.sortedBy { it.top }
-    private val childSweep = Sweep()
+    private val childSweep = Sweep(
+        byLeft = byLeft,
+        byTop = byTop
+    )
 
     // Each side of the first cut can stay whole or be split once more.
     private class SidePlan(
@@ -279,7 +282,11 @@ private class CutoutPartition(
             return
         }
 
-        Sweep().forEachSplit(bounds) { first, second ->
+        val firstSweep = Sweep(
+            byLeft = byLeft,
+            byTop = byTop
+        )
+        firstSweep.forEachSplit(bounds) { first, second ->
             visit(first.toRect(), second.toRect())
         }
     }
@@ -310,7 +317,10 @@ private class CutoutPartition(
 
     // Both sort orders remain valid inside every subregion. Each sweep reuses its
     // scratch bounds, so callers must copy any rectangles they keep after the visit.
-    private inner class Sweep {
+    private class Sweep(
+        private val byLeft: List<Rect>,
+        private val byTop: List<Rect>
+    ) {
         private val prefix = MutableRect(0f, 0f, 0f, 0f)
         private val suffix = Array(byLeft.size) { MutableRect(0f, 0f, 0f, 0f) }
         private val inside = ArrayList<Rect>(byLeft.size)
