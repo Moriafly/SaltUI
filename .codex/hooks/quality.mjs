@@ -194,6 +194,12 @@ function handleHook(event) {
     reason: [
       "Complete a final review of this turn's code changes before replying.",
       "Follow AGENTS.md. Check which available skills apply to the changed behavior, read their instructions, and carry out their relevant checks. Honor each skill's invocation rules.",
+      kotlin.length > 0 && [
+        "For Kotlin changes, use the code-style-review skill when available, even if lint passed.",
+        "When edits are authorized, fix clear style issues in your own changes before replying.",
+        "Keep behavior and public APIs unchanged. Report uncertain fixes instead of applying them.",
+        "After fixes, rerun node .codex/hooks/quality.mjs --check on the affected Kotlin files.",
+      ].join(" "),
       "Resolve findings within the task scope and report anything you could not verify. Preserve unrelated work.",
       result.message,
       "Files changed in this turn are " + changed.join(", ") + ".",
