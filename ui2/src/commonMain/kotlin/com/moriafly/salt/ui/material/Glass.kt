@@ -42,6 +42,7 @@ import androidx.compose.ui.geometry.isFinite
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.PathOperation
@@ -292,6 +293,9 @@ class GlassSource internal constructor() {
         val widthInRoot = (topRight - origin).getDistance()
         val heightInRoot = (bottomLeft - origin).getDistance()
 
+        // A resize replaces these bounds. Never retain a transformed or clipped path here.
+        var circleOutline: Outline? = null
+
         // LayoutCoordinates can mutate without changing identity, so retain transformed corners
         // to detect position and transform changes.
         constructor(coordinates: LayoutCoordinates) : this(
@@ -393,7 +397,7 @@ class GlassSource internal constructor() {
                     val fading = cutout.coverage < 1f
                     val path = if (fading) fadingCutouts.nextPath() else shapePath
                     val bounds = buildCutoutPath(
-                        surface = cutout.surface,
+                        cutout = cutout,
                         sourceCoordinates = sourceCoordinates,
                         sourceRoot = root,
                         sourceSize = size,
@@ -431,12 +435,13 @@ class GlassSource internal constructor() {
         }
 
         private fun buildCutoutPath(
-            surface: GlassSurface,
+            cutout: Cutout,
             sourceCoordinates: LayoutCoordinates,
             sourceRoot: LayoutCoordinates,
             sourceSize: Size,
             path: Path
         ): Rect? {
+            val surface = cutout.surface
             val properties = surface.properties
 
             val bounds = surface.bounds ?: return null
@@ -484,11 +489,21 @@ class GlassSource internal constructor() {
             transform.translate(insetX * surfaceSize.width, insetY * surfaceSize.height)
             transform.scale(x = 1f - 2f * insetX, y = 1f - 2f * insetY)
 
-            val outline = properties.shape.createOutline(
-                size = surfaceSize,
-                layoutDirection = properties.layoutDirection,
-                density = properties.density
-            )
+            // CircleShape has four 50% corners. Custom CornerSize implementations can read state.
+            val canReuseCircleOutline = cutout.coverage == 1f &&
+                !properties.useWindowCoordinates && properties.shape === CircleShape
+            val cachedOutline = if (canReuseCircleOutline) bounds.circleOutline else null
+            val outline = cachedOutline ?: properties.shape
+                .createOutline(
+                    size = surfaceSize,
+                    layoutDirection = properties.layoutDirection,
+                    density = properties.density
+                )
+                .also {
+                    if (canReuseCircleOutline) {
+                        bounds.circleOutline = it
+                    }
+                }
             path.reset()
             path.fillType = PathFillType.NonZero
             path.addOutline(outline)

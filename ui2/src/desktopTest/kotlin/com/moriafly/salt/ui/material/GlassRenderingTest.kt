@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -1252,6 +1253,97 @@ class GlassRenderingTest {
             overlay.red - overlay.blue > 0.5f,
             "Expected the list over the wallpaper through the overlay: $overlay"
         )
+    }
+
+    @Test
+    fun scrollingSourceTracksResizedGlassAndChangingCorners() {
+        val list = LazyListState()
+        val width = mutableStateOf(120.dp)
+        val shape = mutableStateOf(CircleShape)
+        val glass = GlassEffect.Solid(
+            lightColor = Color.Green,
+            darkColor = Color.Green
+        )
+        ImageComposeScene(
+            width = SCENE_WIDTH,
+            height = SCENE_HEIGHT,
+            density = Density(1f),
+            coroutineContext = Dispatchers.Unconfined
+        ) {
+            SaltTheme {
+                val source = rememberGlassSource()
+                // A stale cutout exposes the black background instead of the current row.
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    LazyColumn(
+                        modifier = Modifier.matchParentSize().glassSource(source),
+                        state = list
+                    ) {
+                        items(12) { index ->
+                            val color = if (index % 2 == 0) Color.Red else Color.Blue
+                            Box(Modifier.fillMaxWidth().height(100.dp).background(color))
+                        }
+                    }
+
+                    Box(
+                        Modifier
+                            .size(
+                                width = width.value,
+                                height = 64.dp
+                            )
+                            .glass(
+                                source = source,
+                                shape = shape.value,
+                                effect = glass,
+                                shadow = GlassShadow.None
+                            )
+                    )
+                }
+            }
+        }.use { scene ->
+            var time = 0L
+
+            fun scrollTo(index: Int): PixelMap {
+                list.requestScrollToItem(index)
+                repeat(3) {
+                    time += 16_666_667L
+                    scene.render(time).close()
+                }
+                time += 16_666_667L
+                return scene.pixelsAt(time)
+            }
+
+            val capsule = scrollTo(0)
+            assertEquals(Color.Red, capsule[140, 32])
+            assertEquals(Color.Green, capsule[56, 6])
+            val scrolled = scrollTo(1)
+            assertEquals(Color.Blue, scrolled[140, 32])
+            assertEquals(Color.Green, scrolled[56, 6])
+
+            width.value = 64.dp
+            val circle = scrollTo(2)
+            assertEquals(Color.Red, circle[56, 6])
+            assertEquals(Color.Green, circle[32, 32])
+            assertEquals(Color.Green, circle[14, 14])
+
+            // The bounds stay fixed while the new corner exposes part of the old cutout.
+            shape.value = RoundedCornerShape(topStart = 64.dp)
+            val asymmetric = scrollTo(3)
+            assertEquals(Color.Blue, asymmetric[14, 14])
+            assertEquals(Color.Green, asymmetric[32, 32])
+
+            val radius = mutableFloatStateOf(0f)
+            val corner = object : CornerSize {
+                override fun toPx(
+                    shapeSize: Size,
+                    density: Density
+                ): Float = radius.floatValue
+            }
+            width.value = 120.dp
+            shape.value = RoundedCornerShape(corner)
+            assertEquals(Color.Green, scrollTo(4)[6, 6])
+            radius.floatValue = 32f
+            assertEquals(Color.Blue, scrollTo(5)[6, 6])
+        }
     }
 
     @Test
