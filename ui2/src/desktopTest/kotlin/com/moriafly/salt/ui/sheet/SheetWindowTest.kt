@@ -239,9 +239,13 @@ class SheetWindowTest {
         fixture.clickPoint(robot, panel.left, panel.center.y)
         waitForIdle()
         runOnIdle { assertEquals(0, fixture.requests) }
+        // A one-pixel offset can round back onto the edge in Robot's screen coordinates.
+        val transform = fixture.window.graphicsConfiguration.defaultTransform
+        val stepX = transform.scaleX.toFloat()
+        val stepY = transform.scaleY.toFloat()
         fixture.clickPoint(robot, panel.right, panel.center.y)
-        fixture.clickPoint(robot, panel.left - 1f, panel.center.y)
-        fixture.clickPoint(robot, panel.left + 1f, panel.top + 1f)
+        fixture.clickPoint(robot, panel.left - stepX, panel.center.y)
+        fixture.clickPoint(robot, panel.left + stepX, panel.top + stepY)
         waitForIdle()
         runOnIdle {
             assertEquals(3, fixture.requests)

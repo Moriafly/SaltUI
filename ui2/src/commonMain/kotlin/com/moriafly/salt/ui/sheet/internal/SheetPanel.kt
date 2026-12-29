@@ -36,6 +36,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
@@ -45,6 +48,7 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
@@ -84,7 +88,10 @@ internal fun SheetPanel(
     val closeButtonSize = PillButtonDefaults.containerHeight(LocalControlSize.current)
     val cornerRadius = closeButtonSize / 2 + SaltTheme.dimens.padding
     val shape = remember(bottom, cornerRadius) {
-        SmoothRoundedRectangleShape(radius = cornerRadius, topOnly = bottom)
+        SheetPanelShape(
+            radius = cornerRadius,
+            topOnly = bottom
+        )
     }
     ProvideContentColorTextStyle(
         contentColor = SaltTheme.colors.text,
@@ -158,6 +165,37 @@ internal fun SheetPanel(
                 content = content
             )
         }
+    }
+}
+
+// Share the clip outline with the border so content redraws can reuse the border mask.
+private class SheetPanelShape(
+    radius: Dp,
+    topOnly: Boolean
+) : Shape {
+    private val shape = SmoothRoundedRectangleShape(
+        radius = radius,
+        topOnly = topOnly
+    )
+    private var cachedSize = Size.Unspecified
+    private var cachedDensity = Float.NaN
+    private var cachedOutline: Outline? = null
+
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density
+    ): Outline {
+        val cached = cachedOutline
+        if (cached != null && cachedSize == size && cachedDensity == density.density) {
+            return cached
+        }
+
+        val outline = shape.createOutline(size, layoutDirection, density)
+        cachedSize = size
+        cachedDensity = density.density
+        cachedOutline = outline
+        return outline
     }
 }
 
