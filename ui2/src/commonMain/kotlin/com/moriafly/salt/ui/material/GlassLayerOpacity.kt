@@ -42,7 +42,7 @@ internal object GlassLayerOpacity {
             if (observer == null) {
                 // Compose updates layer alpha without invalidating sibling draws.
                 observer = Snapshot.registerApplyObserver { changes, _ ->
-                    if (changes.any { it !== snapshotRevision }) {
+                    if (changes.size > 1 || changes.any { it !== snapshotRevision }) {
                         synchronized(observerLock) {
                             if (placedSurfaces > 0) {
                                 // An apply observer can run inside an unrelated composition snapshot.
