@@ -20,10 +20,8 @@ package com.moriafly.salt.ui.platform.linux.x11
 import com.moriafly.salt.ui.UnstableSaltUiApi
 import com.sun.jna.Native
 import com.sun.jna.NativeLong
-import com.sun.jna.Pointer
 import com.sun.jna.platform.unix.X11
 import com.sun.jna.ptr.IntByReference
-import com.sun.jna.ptr.NativeLongByReference
 import com.sun.jna.ptr.PointerByReference
 import java.awt.Frame
 import java.awt.Point
@@ -51,30 +49,10 @@ internal object LinuxX11WindowMover {
         if (!LinuxAwtInput.isAvailable) return false
         val x11 = LinuxX11.INSTANCE
         val root = queryRootWindow(x11, display, window) ?: return false
-        val wm = readProperty(
-            display,
-            root,
-            "_NET_SUPPORTING_WM_CHECK",
-            X11.XA_WINDOW,
-            32
-        ) { data, count ->
-            if (count == 1) data.getNativeLong(0).toLong() else null
-        } ?: return false
-
-        val utf8 = x11.XInternAtom(display, "UTF8_STRING", false)
-        val name = readProperty(
-            display,
-            X11.Window(wm),
-            "_NET_WM_NAME",
-            utf8,
-            8
-        ) { data, count ->
-            String(data.getByteArray(0, count), Charsets.UTF_8).lowercase()
-        }
-
+        val name = x11WindowManagerName(display, root)
         if (name != "kwin" && name != "openbox") return false
         val moveresize = x11.XInternAtom(display, "_NET_WM_MOVERESIZE", false).toLong()
-        return readProperty(
+        return readX11Property(
             display,
             root,
             "_NET_SUPPORTED",
@@ -85,47 +63,6 @@ internal object LinuxX11WindowMover {
                 data.getNativeLong(it.toLong() * NativeLong.SIZE).toLong() == moveresize
             }
         } == true
-    }
-
-    private fun <T> readProperty(
-        display: X11.Display,
-        window: X11.Window,
-        name: String,
-        expectedType: X11.Atom,
-        expectedFormat: Int,
-        read: (Pointer, Int) -> T
-    ): T? {
-        val x11 = LinuxX11.INSTANCE
-        val type = X11.AtomByReference()
-        val format = IntByReference()
-        val count = NativeLongByReference()
-        val remaining = NativeLongByReference()
-        val data = PointerByReference()
-        val result = x11.XGetWindowProperty(
-            display,
-            window,
-            x11.XInternAtom(display, name, false),
-            NativeLong(0),
-            NativeLong(4096),
-            false,
-            expectedType,
-            type,
-            format,
-            count,
-            remaining,
-            data
-        )
-
-        try {
-            if (result != X11.Success || type.value != expectedType ||
-                format.value != expectedFormat || remaining.value.toLong() != 0L
-            ) {
-                return null
-            }
-            return data.value?.let { read(it, count.value.toInt()) }
-        } finally {
-            data.value?.let { x11.XFree(it) }
-        }
     }
 
     /**

@@ -17,12 +17,12 @@
 
 package com.moriafly.salt.ui.platform.linux
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -31,21 +31,23 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposeWindow
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.FrameWindowScope
 import androidx.compose.ui.window.WindowDecoration
 import androidx.compose.ui.window.WindowPlacement
 import com.moriafly.salt.ui.ChangeSaltThemeIsDark
-import com.moriafly.salt.ui.SaltTheme
 import com.moriafly.salt.ui.UnstableSaltUiApi
 import com.moriafly.salt.ui.platform.linux.decoration.LinuxCaptionButtonClose
 import com.moriafly.salt.ui.platform.linux.decoration.LinuxCaptionButtonMaximize
@@ -53,7 +55,8 @@ import com.moriafly.salt.ui.platform.linux.decoration.LinuxCaptionButtonMinimize
 import com.moriafly.salt.ui.platform.linux.decoration.LinuxCaptionButtonWidth
 import com.moriafly.salt.ui.platform.linux.decoration.LinuxClientShadow
 import com.moriafly.salt.ui.platform.linux.decoration.LinuxClientShadowEffect
-import com.moriafly.salt.ui.platform.linux.decoration.linuxClientShadow
+import com.moriafly.salt.ui.platform.linux.decoration.LinuxWindowBackdropOverlay
+import com.moriafly.salt.ui.platform.linux.decoration.linuxWindowBackground
 import com.moriafly.salt.ui.platform.linux.input.LinuxWindowGestures
 import com.moriafly.salt.ui.platform.linux.input.LinuxWindowInputEffect
 import com.moriafly.salt.ui.platform.linux.input.LocalLinuxWindowGestures
@@ -105,6 +108,22 @@ internal fun FrameWindowScope.LinuxSaltWindowFrame(
         0.dp
     }
 
+    val cornerRadius = if (shadowMargin > 0.dp) LinuxClientShadow.cornerRadius else 0.dp
+    val styler = rememberLinuxSaltWindowStyler(
+        window = window,
+        backgroundType = properties.backgroundType,
+        clientShadow = clientShadow
+    )
+    var contentSize by remember(styler) { mutableStateOf(IntSize.Zero) }
+    if (styler != null) {
+        val density = LocalDensity.current
+        val margin = with(density) { shadowMargin.roundToPx() }
+        val radius = with(density) { cornerRadius.toPx() }
+        LaunchedEffect(styler, contentSize, margin, radius) {
+            styler.updateBackground(contentSize, margin, radius)
+        }
+    }
+
     val windowGestures = remember(window) {
         LinuxWindowGestures(
             window = window,
@@ -123,7 +142,7 @@ internal fun FrameWindowScope.LinuxSaltWindowFrame(
         ),
         LocalSaltWindowContentDecoration provides SaltWindowContentDecoration(
             inset = shadowMargin,
-            cornerRadius = if (shadowMargin > 0.dp) LinuxClientShadow.cornerRadius else 0.dp
+            cornerRadius = cornerRadius
         ),
         LocalLinuxCaptionBarHitTest provides captionBarHitTest,
         LocalLinuxWindowGestures provides windowGestures,
@@ -165,16 +184,21 @@ internal fun FrameWindowScope.LinuxSaltWindowFrame(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .thenIf(shadowMargin > 0.dp) {
-                        linuxClientShadow(
-                            isBackgroundOpaque = SaltTheme.colors.background.alpha == 1f
-                        )
-                    }
-                    .thenIf(clientShadow) {
-                        clipToBounds()
-                            .background(SaltTheme.colors.background)
-                    }
+                    .linuxWindowBackground(
+                        shadowMargin = shadowMargin,
+                        clientShadow = clientShadow,
+                        blurEnabled = styler != null
+                    )
+                    .thenIf(styler != null) { onSizeChanged { contentSize = it } }
             ) {
+                if (styler != null) {
+                    LinuxWindowBackdropOverlay(
+                        isDarkTheme = properties.backgroundIsDarkTheme,
+                        shape = RoundedCornerShape(cornerRadius),
+                        modifier = Modifier
+                            .matchParentSize()
+                    )
+                }
                 content()
 
                 ChangeSaltThemeIsDark(
